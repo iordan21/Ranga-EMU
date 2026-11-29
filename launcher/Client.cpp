@@ -1531,7 +1531,94 @@ struct Client {
     // What a console's core needs from the player (the PS3's firmware, the Switch's keys and firmware), put where the
     // core reads it from what the player picks, so nobody has to find bios\retroarch. The PS3's firmware is Sony's
     // PS3UPDAT.PUP, installed by the PS3 core itself (rpcs3_instalar_firmware), as RPCS3's File > Install Firmware.
-    enum class Setup { Ps3Firmware, SwitchKeys, SwitchFirmware };
+    enum class Setup { Ps3Firmware, SwitchKeys, SwitchFirmware, Bios };
+
+    // The BIOS (and the Xbox's files) a console's core reads from bios\retroarch: the button that picks them, where they go,
+    // the names the core looks for (any name when none) and the size a good dump has (any when 0).
+    struct BiosRule {
+        const wchar_t* system;
+        const char* button;
+        const wchar_t* title;
+        const wchar_t* folder;
+        std::vector<const wchar_t*> names;
+        unsigned long long size;
+        const char* recommended;
+    };
+    static const std::vector<BiosRule>& BiosRules() {
+        static const std::vector<BiosRule> rules = {
+            {L"PS2", "Escolher BIOS do PS2...", L"Escolha a BIOS do seu PS2 (um arquivo de 4 MB)", L"pcsx2\\bios", {}, 4ull * 1024 * 1024,
+             "Recomendada: a do seu PS2; se tiver várias, a SCPH-70012 (americana, versão 12), a mais compatível."},
+            {L"SEGACD", "Escolher BIOS do Sega CD...", L"Escolha a BIOS do seu Sega CD", L"", {L"bios_CD_U.bin", L"bios_CD_E.bin", L"bios_CD_J.bin"}, 0,
+             "Recomendada: a da região dos seus jogos (bios_CD_U = EUA, bios_CD_E = Europa, bios_CD_J = Japão)."},
+            {L"SATURN", "Escolher BIOS do Saturn...", L"Escolha a BIOS do seu Saturn", L"", {L"mpr-17933.bin", L"sega_101.bin"}, 0,
+             "Recomendada: mpr-17933.bin (EUA e Europa, v1.01a) e, para jogos japoneses, sega_101.bin (Japão, v1.01)."},
+            {L"XBOX", "Escolher arquivos do Xbox...", L"Escolha os arquivos do seu Xbox (pode marcar os três)", L"xemu",
+             {L"mcpx_1.0.bin", L"Complex_4627v1.03.bin", L"xbox_hdd.qcow2"}, 0,
+             "Recomendado: mcpx_1.0.bin (a 1.0, não a 1.1) e a Complex 4627 v1.03 (o xemu não roda jogos com a BIOS original sem modificação), mais o xbox_hdd.qcow2."},
+        };
+        return rules;
+    }
+    static const BiosRule* BiosRuleFor(const std::wstring& system) {
+        for (const auto& rule : BiosRules()) if (system == rule.system) return &rule;
+        return nullptr;
+    }
+
+    // Copies what the player picked where the core reads it: a file goes in under the name the core looks for (matched
+    // without minding case) and only at the size a good dump has; the rest is said, not copied.
+    static std::wstring InstallBios(const std::wstring& root, const BiosRule& rule, const std::vector<std::wstring>& chosen) {
+        namespace fs = std::filesystem;
+        std::error_code error;
+        const fs::path target = fs::path(root) / L"bios" / L"retroarch" / rule.folder;
+        fs::create_directories(target, error);
+        std::wstring placed, refused;
+        for (const auto& path : chosen) {
+            const std::wstring name = fs::path(path).filename().wstring();
+            std::wstring as = name;
+            if (!rule.names.empty()) {
+                as.clear();
+                for (const wchar_t* wanted : rule.names) if (Lower(name) == Lower(wanted)) as = wanted;
+            }
+            const unsigned long long size = fs::file_size(path, error);
+            if (as.empty() || error || (rule.size != 0 && size != rule.size)) {
+                refused += (refused.empty() ? L"" : L", ") + name;
+                continue;
+            }
+            if (!fs::copy_file(path, target / as, fs::copy_options::overwrite_existing, error)) return L"Não deu para copiar " + name + L": " + Wide(error.message()) + L".";
+            placed += (placed.empty() ? L"" : L", ") + as;
+        }
+        std::wstring names;
+        for (const wchar_t* wanted : rule.names) names += (names.empty() ? L"" : L", ") + std::wstring(wanted);
+        const std::wstring why = rule.size != 0 ? L"não tem 4 MB, o tamanho da BIOS do PS2" : L"o nome tem que ser " + names;
+        if (placed.empty()) return L"Não deu: " + refused + L" — " + why + L".";
+        return L"Colocado: " + placed + L"." + (refused.empty() ? L"" : L" Ficou de fora: " + refused + L" (" + why + L").");
+    }
+
+    // The files the player picks (one or several), or none.
+    std::vector<std::wstring> PickFiles(const wchar_t* title) {
+        std::vector<std::wstring> chosen;
+        IFileOpenDialog* dialog = nullptr;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return chosen;
+        DWORD options = 0;
+        dialog->GetOptions(&options);
+        dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_ALLOWMULTISELECT);
+        dialog->SetTitle(Idioma::TrW(title).c_str());
+        IShellItemArray* items = nullptr;
+        if (SUCCEEDED(dialog->Show(window)) && SUCCEEDED(dialog->GetResults(&items))) {
+            DWORD count = 0;
+            items->GetCount(&count);
+            for (DWORD i = 0; i < count; ++i) {
+                IShellItem* item = nullptr;
+                if (FAILED(items->GetItemAt(i, &item))) continue;
+                wchar_t* path = nullptr;
+                if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) chosen.push_back(path);
+                CoTaskMemFree(path);
+                item->Release();
+            }
+            items->Release();
+        }
+        dialog->Release();
+        return chosen;
+    }
     std::thread setupThread;
     std::atomic<bool> setupBusy{false};
     std::mutex setupLock;
@@ -1626,6 +1713,18 @@ struct Client {
         return L"Firmware do Switch instalado (" + std::to_wstring(found.size()) + L" arquivos).";
     }
 
+    void StartBiosSetup(const BiosRule& rule) {
+        if (setupBusy) return;
+        const std::vector<std::wstring> chosen = PickFiles(rule.title);
+        if (chosen.empty()) return;
+        const std::wstring result = InstallBios(library.Root(), rule, chosen);
+        {
+            std::lock_guard guard(setupLock);
+            setupResult = result;
+        }
+        missingAt = 0;
+    }
+
     void StartSetup(Setup what) {
         if (setupBusy) return;
         const std::wstring chosen = what == Setup::Ps3Firmware ? PickPath(L"Escolha o PS3UPDAT.PUP", L"Firmware do PS3", L"*.PUP")
@@ -1651,7 +1750,8 @@ struct Client {
 
     // Under the "Falta ..." warning: the buttons that put the missing piece in place, and how the last one went.
     void SetupButtons(const std::wstring& system, float scale, bool missing) {
-        if (system != L"PS3" && system != L"SWITCH") return;
+        const BiosRule* bios = BiosRuleFor(system);
+        if (system != L"PS3" && system != L"SWITCH" && bios == nullptr) return;
         // Once it is all there only the last result stays, so the player sees the install went through.
         if (!missing && !setupBusy) {
             std::lock_guard guard(setupLock);
@@ -1659,15 +1759,24 @@ struct Client {
             return;
         }
         ImGui::BeginDisabled(setupBusy);
-        if (system == L"PS3") {
+        if (bios != nullptr) {
+            if (ImGui::Button(bios->button, ImVec2(0, 34 * scale))) StartBiosSetup(*bios);
+            ImGui::SameLine();
+            ImGui::TextDisabled("Sai do seu próprio console; o Ranga confere e põe na pasta certa.");
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", bios->recommended);
+            ImGui::PopTextWrapPos();
+        } else if (system == L"PS3") {
             if (ImGui::Button("Instalar firmware do PS3...", ImVec2(0, 34 * scale))) StartSetup(Setup::Ps3Firmware);
             ImGui::SameLine();
             ImGui::TextDisabled("O PS3UPDAT.PUP é grátis no site da Sony (atualização do sistema do PS3).");
+            ImGui::TextDisabled("Recomendada: a mais nova da Sony (4.92).");
         } else {
             if (ImGui::Button("Escolher prod.keys...", ImVec2(0, 34 * scale))) StartSetup(Setup::SwitchKeys);
             ImGui::SameLine();
             if (ImGui::Button("Instalar firmware do Switch...", ImVec2(0, 34 * scale))) StartSetup(Setup::SwitchFirmware);
             ImGui::TextDisabled("As chaves e o firmware saem do seu próprio Switch; o Ranga só os coloca no lugar certo.");
+            ImGui::TextDisabled("Recomendado: as chaves e o firmware tirados juntos do mesmo Switch (a mesma versão).");
         }
         ImGui::EndDisabled();
         if (setupBusy) ImGui::TextDisabled("Instalando...");

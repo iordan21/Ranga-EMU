@@ -911,7 +911,7 @@ std::wstring MissingFiles(const std::wstring& root, const std::wstring& id, cons
     const std::wstring ext = Extension(rom);
 
     if (core == L"pcsx2" && !inSystem([&](const std::wstring& f) { return HasMatch(f + L"\\pcsx2\\bios\\*", {4 * kMiB}); }))
-        return Missing(L"a BIOS do PS2 (um arquivo de 4 MB)", shown + L"\\pcsx2\\bios");
+        return L"Falta a BIOS do PS2 (um arquivo de 4 MB, do seu próprio PS2). Use o botão Escolher BIOS do PS2, aqui embaixo.";
     if (core.empty() && id == L"PS2" && !engine.bios.empty() && !HasMatch(engine.bios + L"\\*", {4 * kMiB}))
         return Missing(L"a BIOS do PS2 (um arquivo de 4 MB)", engine.bios);
     // DuckStation also boots from a PS2 BIOS; in native mode Ranga brings its own PS1 BIOS.
@@ -921,15 +921,15 @@ std::wstring MissingFiles(const std::wstring& root, const std::wstring& id, cons
         return Missing(L"a BIOS do PS1 (scph5500.bin, scph5501.bin ou scph5502.bin)", shown);
     if (id == L"SEGACD" && (core == L"genesis_plus_gx" || core == L"picodrive") &&
         !inSystem([](const std::wstring& f) { return HasAny(f, {L"bios_CD_U.bin", L"bios_CD_E.bin", L"bios_CD_J.bin"}); }))
-        return Missing(L"a BIOS do Sega CD (bios_CD_U.bin, bios_CD_E.bin ou bios_CD_J.bin)", shown);
+        return L"Falta a BIOS do Sega CD (bios_CD_U.bin, bios_CD_E.bin ou bios_CD_J.bin, do seu próprio console). Use o botão Escolher BIOS do Sega CD, aqui embaixo.";
     if (core == L"mednafen_saturn" && !inSystem([](const std::wstring& f) { return HasAny(f, {L"mpr-17933.bin", L"sega_101.bin"}); }))
-        return Missing(L"a BIOS do Saturn (mpr-17933.bin ou sega_101.bin)", shown);
+        return L"Falta a BIOS do Saturn (mpr-17933.bin ou sega_101.bin, do seu próprio console). Use o botão Escolher BIOS do Saturn, aqui embaixo.";
     if (core == L"xemu") {
         std::wstring absent;
         for (const wchar_t* name : {L"mcpx_1.0.bin", L"Complex_4627v1.03.bin", L"xbox_hdd.qcow2"}) {
             if (!Exists(shown + L"\\xemu\\" + name)) absent += (absent.empty() ? L"" : L", ") + std::wstring(name);
         }
-        if (!absent.empty()) return Missing(L"o que o xemu precisa do seu Xbox (" + absent + L")", shown + L"\\xemu");
+        if (!absent.empty()) return L"Falta o que o Xbox precisa, do seu próprio console (" + absent + L"). Use o botão Escolher arquivos do Xbox, aqui embaixo.";
     }
     if (core == L"eden") {
         // The buttons under the warning (Escolher prod.keys, Instalar firmware do Switch) put them in these folders.

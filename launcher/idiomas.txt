@@ -6390,3 +6390,78 @@ O Ranga baixa o ReShade, o DLSS5-Feeder, o add-on do RenoDX e o DLSS da NVIDIA d
 Ranga downloads ReShade, DLSS5-Feeder, the RenoDX add-on and NVIDIA's DLSS from their official pages, checking every file. NVIDIA neither publishes nvngx_dlssnr.dll (the neural model) nor allows passing it on: Ranga takes the one from a DLSS 5 Swapper installed on this PC, or you choose yours. If it lacks a valid NVIDIA signature, it goes in with a warning.
 Ranga скачивает ReShade, DLSS5-Feeder, дополнение RenoDX и DLSS от NVIDIA с официальных страниц, проверяя каждый файл. nvngx_dlssnr.dll (нейронную модель) NVIDIA не публикует и не разрешает распространять: Ranga берёт его из установленного на этом ПК DLSS 5 Swapper, или вы выбираете свой. Если у него нет действительной подписи NVIDIA, он принимается с предупреждением.
 Ranga descarga ReShade, DLSS5-Feeder, el complemento de RenoDX y el DLSS de NVIDIA de sus páginas oficiales, comprobando cada archivo. NVIDIA no publica ni permite repartir nvngx_dlssnr.dll (el modelo neural): Ranga toma el de un DLSS 5 Swapper instalado en este PC, o eliges el tuyo. Si no tiene una firma válida de NVIDIA, entra con un aviso.
+
+Escolher BIOS do PS2...
+Choose PS2 BIOS...
+Выбрать BIOS PS2...
+Elegir BIOS de PS2...
+
+Escolher BIOS do Sega CD...
+Choose Sega CD BIOS...
+Выбрать BIOS Sega CD...
+Elegir BIOS de Sega CD...
+
+Escolher BIOS do Saturn...
+Choose Saturn BIOS...
+Выбрать BIOS Saturn...
+Elegir BIOS de Saturn...
+
+Escolher arquivos do Xbox...
+Choose Xbox files...
+Выбрать файлы Xbox...
+Elegir archivos de Xbox...
+
+Sai do seu próprio console; o Ranga confere e põe na pasta certa.
+It comes from your own console; Ranga checks it and puts it in the right folder.
+Берётся с вашей собственной консоли; Ranga проверяет и кладёт в нужную папку.
+Sale de tu propia consola; Ranga lo comprueba y lo pone en la carpeta correcta.
+
+Escolha a BIOS do seu PS2 (um arquivo de 4 MB)
+Choose your PS2 BIOS (a 4 MB file)
+Выберите BIOS вашей PS2 (файл 4 МБ)
+Elige la BIOS de tu PS2 (un archivo de 4 MB)
+
+Escolha a BIOS do seu Sega CD
+Choose your Sega CD BIOS
+Выберите BIOS вашего Sega CD
+Elige la BIOS de tu Sega CD
+
+Escolha a BIOS do seu Saturn
+Choose your Saturn BIOS
+Выберите BIOS вашего Saturn
+Elige la BIOS de tu Saturn
+
+Escolha os arquivos do seu Xbox (pode marcar os três)
+Choose your Xbox files (you can select all three)
+Выберите файлы вашего Xbox (можно отметить все три)
+Elige los archivos de tu Xbox (puedes marcar los tres)
+
+Recomendada: a do seu PS2; se tiver várias, a SCPH-70012 (americana, versão 12), a mais compatível.
+Recommended: the one from your PS2; if you have several, SCPH-70012 (US, version 12), the most compatible.
+Рекомендуется: BIOS вашей PS2; если их несколько — SCPH-70012 (американская, версия 12), самая совместимая.
+Recomendada: la de tu PS2; si tienes varias, la SCPH-70012 (americana, versión 12), la más compatible.
+
+Recomendada: a da região dos seus jogos (bios_CD_U = EUA, bios_CD_E = Europa, bios_CD_J = Japão).
+Recommended: the one for your games' region (bios_CD_U = USA, bios_CD_E = Europe, bios_CD_J = Japan).
+Рекомендуется: BIOS региона ваших игр (bios_CD_U = США, bios_CD_E = Европа, bios_CD_J = Япония).
+Recomendada: la de la región de tus juegos (bios_CD_U = EE. UU., bios_CD_E = Europa, bios_CD_J = Japón).
+
+Recomendada: mpr-17933.bin (EUA e Europa, v1.01a) e, para jogos japoneses, sega_101.bin (Japão, v1.01).
+Recommended: mpr-17933.bin (USA and Europe, v1.01a) and, for Japanese games, sega_101.bin (Japan, v1.01).
+Рекомендуется: mpr-17933.bin (США и Европа, v1.01a) и, для японских игр, sega_101.bin (Япония, v1.01).
+Recomendada: mpr-17933.bin (EE. UU. y Europa, v1.01a) y, para juegos japoneses, sega_101.bin (Japón, v1.01).
+
+Recomendado: mcpx_1.0.bin (a 1.0, não a 1.1) e a Complex 4627 v1.03 (o xemu não roda jogos com a BIOS original sem modificação), mais o xbox_hdd.qcow2.
+Recommended: mcpx_1.0.bin (1.0, not 1.1) and Complex 4627 v1.03 (xemu does not run games with the unmodified original BIOS), plus xbox_hdd.qcow2.
+Рекомендуется: mcpx_1.0.bin (1.0, не 1.1) и Complex 4627 v1.03 (xemu не запускает игры с оригинальным BIOS без изменений), а также xbox_hdd.qcow2.
+Recomendado: mcpx_1.0.bin (la 1.0, no la 1.1) y la Complex 4627 v1.03 (xemu no ejecuta juegos con la BIOS original sin modificar), además de xbox_hdd.qcow2.
+
+Recomendada: a mais nova da Sony (4.92).
+Recommended: Sony's newest (4.92).
+Рекомендуется: самая новая от Sony (4.92).
+Recomendada: la más nueva de Sony (4.92).
+
+Recomendado: as chaves e o firmware tirados juntos do mesmo Switch (a mesma versão).
+Recommended: the keys and the firmware dumped together from the same Switch (the same version).
+Рекомендуется: ключи и прошивка, снятые вместе с одного и того же Switch (одной версии).
+Recomendado: las claves y el firmware sacados juntos de la misma Switch (la misma versión).
