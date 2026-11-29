@@ -13,10 +13,12 @@
 #include "RangaRetroExt.h"
 #include "VulkanVideo.hpp"
 #include "Netplay.hpp"
+#include "PingBar.hpp"
 #include "Achievements.hpp"
 #include "Social.hpp"
 #include "Queda.hpp"
 #include "../ControleDb.hpp"
+#include "../PadsHid.hpp"
 // The captures' PNG (F12), kept to this file.
 #define STB_IMAGE_WRITE_STATIC
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -177,6 +179,9 @@ unsigned g_hwFrameWidth = 0, g_hwFrameHeight = 0;
 // A core that draws in the game window itself (RANGA_ENVIRONMENT_GET_WINDOW), and the frame rate it reports.
 bool g_coreDraws = false;
 float g_coreFps = -1;
+// Defined with the start time further down: the first frame is logged once, whichever way it comes.
+extern bool g_firstFrameSeen;
+double SinceStart();
 
 // ------------------------------------------------------------------------------------------------------------- input
 
@@ -547,9 +552,13 @@ bool RETRO_CALLCONV Environment(unsigned command, void* data) {
         case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
             static_cast<retro_log_callback*>(data)->log = CoreLog;
             return true;
-        case RETRO_ENVIRONMENT_GET_LANGUAGE:
-            *static_cast<unsigned*>(data) = RETRO_LANGUAGE_PORTUGUESE_BRAZIL;
+        case RETRO_ENVIRONMENT_GET_LANGUAGE: {
+            // Ranga's language (RANGA_IDIOMA from the client: pt, en, ru, es); Brazilian Portuguese without it.
+            const char* code = std::getenv("RANGA_IDIOMA");
+            const std::string lang = code != nullptr ? code : "pt";
+            *static_cast<unsigned*>(data) = lang == "en" ? RETRO_LANGUAGE_ENGLISH : lang == "ru" ? RETRO_LANGUAGE_RUSSIAN : lang == "es" ? RETRO_LANGUAGE_SPANISH : RETRO_LANGUAGE_PORTUGUESE_BRAZIL;
             return true;
+        }
         case RETRO_ENVIRONMENT_GET_USERNAME:
             *static_cast<const char**>(data) = "Ranga";
             return true;
@@ -723,6 +732,12 @@ bool RETRO_CALLCONV Environment(unsigned command, void* data) {
             return true;
         case RANGA_ENVIRONMENT_SET_FPS:
             g_coreFps = *static_cast<const float*>(data);
+            // A core that draws in the window by itself (PS3, Switch) never hands a frame over: its first frames per
+            // second count as its first frame (the test before publishing looks for this line).
+            if (g_coreFps > 0 && !g_firstFrameSeen) {
+                g_firstFrameSeen = true;
+                Log("[retro] tempo: primeiro quadro aos %.0f ms (o core desenha na janela)\n", SinceStart());
+            }
             return true;
         case RANGA_ENVIRONMENT_GET_TEXT:
             return data != nullptr && AskText(*static_cast<ranga_text_request*>(data));
@@ -2427,6 +2442,43 @@ void ReadOptionsFile(const std::wstring& path) {
 // Online play (Netplay.hpp), when the game's options ask for it: ranga_online = ligado, ranga_online_endereco (the
 // table server, "host:port"), ranga_online_atraso (frames, 2 to 8) and ranga_online_nome. The game is told apart by
 // the core and the file (its size and the first 8 MB), so only the same game of the same core sits at one table.
+// The ping bar (PingBar.hpp), when the game plays online: the classics' table server, the Switch room it joins, the
+// PS3's RPCN server or the Xbox hub. Not for a game that only hosts its room here (nothing to measure).
+void StartPing(bool noGame) {
+    if (noGame) return;
+    const auto option = [](const char* key) {
+        if (const auto found = g.options.find(key); found != g.options.end()) return found->second;
+        const auto extra = g.overrides.find(key);
+        return extra == g.overrides.end() ? std::string() : extra->second;
+    };
+    std::string target;
+    if (option("ranga_online") == "ligado") {
+        target = option("ranga_online_endereco");
+        if (!target.empty() && target.find(':') == std::string::npos) target += ":24873";
+    } else if (option("eden_sala") == "entrar") {
+        target = option("eden_sala_endereco");
+        if (!target.empty() && target.find(':') == std::string::npos && !option("eden_sala_porta").empty()) target += ":" + option("eden_sala_porta");
+    } else if (option("rpcs3_online") == "ligado") {
+        // The RPCN server the PS3 core logs in to: its rpcn.yml (Host: "address:port").
+        FILE* file = _wfopen((Wide(g.systemDir) + L"\\rpcs3\\config\\rpcn.yml").c_str(), L"rb");
+        if (file != nullptr) {
+            char line[512];
+            while (std::fgets(line, sizeof(line), file) != nullptr) {
+                std::string text = line;
+                if (text.rfind("Host:", 0) != 0) continue;
+                const size_t open = text.find('"'), close = text.rfind('"');
+                if (open != std::string::npos && close > open) target = text.substr(open + 1, close - open - 1);
+            }
+            std::fclose(file);
+        }
+    } else if (option("xemu_network_backend") == "udp") {
+        target = option("xemu_network_udp_remote");
+    }
+    if (target.empty() || target.rfind("127.0.0.1", 0) == 0 || target.rfind("localhost", 0) == 0) return;
+    Log("[retro] ping: medindo até %s\n", target.c_str());
+    PingBar::Start(g_window, target);
+}
+
 void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool noGame, const std::wstring& title) {
     const auto option = [](const char* key) {
         const auto found = g.overrides.find(key);
@@ -2593,7 +2645,9 @@ int RetroMain(int argc, wchar_t** argv) {
     const bool directInputChosen = std::getenv("SDL_DIRECTINPUT_ENABLED") != nullptr;
     if (!directInputChosen) SDL_SetHint("SDL_DIRECTINPUT_ENABLED", "0");
     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) Log("[retro] SDL: %s\n", SDL_GetError());
-    if (!directInputChosen && SDL_NumJoysticks() == 0) {
+    // Or when Windows has more pads plugged in than were found: a generic one that only DirectInput reads is there
+    // with an Xbox or PlayStation pad (PadsHid.hpp).
+    if (!directInputChosen && SDL_NumJoysticks() < std::max(1, Ranga::HidGamepadCount())) {
         SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
         SDL_SetHint("SDL_DIRECTINPUT_ENABLED", "1");
         if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) Log("[retro] SDL: %s\n", SDL_GetError());
@@ -2670,6 +2724,7 @@ int RetroMain(int argc, wchar_t** argv) {
     Saves saves{saveDir + L"\\" + romName + L".srm", saveDir + L"\\" + romName + L".state"};
     saves.LoadSram();
     StartOnline(corePath, romPath, noGame, title);
+    StartPing(noGame);
     if (!noGame) {
         // RetroAchievements, when the player signed in on Ranga's profile and the console has them.
         Achievements::Setup achievements;
@@ -2838,6 +2893,7 @@ int RetroMain(int argc, wchar_t** argv) {
         // frame, and PAL games and the PS2's PAL menu ran at about 30 FPS.
         if (g_hwVulkan && (frames > 0 || !g_coreDraws)) RetroVulkan::BeginFrame();
         Netplay::Pump();
+        PingBar::Tick(Netplay::FriendPing());
         for (int i = 0; i < frames; ++i) {
             if (Netplay::Active()) {
                 Netplay::Send(LocalInput());
@@ -2949,6 +3005,7 @@ int RetroMain(int argc, wchar_t** argv) {
         }
     }
     saves.FlushSram();
+    PingBar::Stop();
     Netplay::Stop();
     Achievements::Stop();
     Social::Stop();

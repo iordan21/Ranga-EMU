@@ -6545,3 +6545,188 @@ Juntando o cache de efeitos dos amigos...
 Merging the friends' effects cache...
 Объединение кэша эффектов друзей...
 Juntando el caché de efectos de los amigos...
+
+Patches da comunidade
+Community patches
+Патчи сообщества
+Parches de la comunidad
+
+Correções feitas pela comunidade do RPCS3: 60 FPS, pular vídeos, tirar o borrão... Marque as que quiser; valem quando o jogo abrir de novo.
+Fixes made by the RPCS3 community: 60 FPS, skipping videos, removing blur... Check the ones you want; they apply when the game opens again.
+Исправления от сообщества RPCS3: 60 FPS, пропуск роликов, отключение размытия... Отметьте нужные; они применятся при следующем запуске игры.
+Correcciones hechas por la comunidad de RPCS3: 60 FPS, saltar videos, quitar el desenfoque... Marca las que quieras; se aplican cuando el juego se abra de nuevo.
+
+Buscar patches
+Find patches
+Найти патчи
+Buscar parches
+
+Atualizar a lista
+Update the list
+Обновить список
+Actualizar la lista
+
+Buscando...
+Searching...
+Поиск...
+Buscando...
+
+Conferindo a configuração recomendada para esse jogo...
+Checking the recommended settings for this game...
+Проверка рекомендуемых настроек для этой игры...
+Comprobando la configuración recomendada para este juego...
+
+Usar a configuração recomendada para esse jogo
+Use the recommended settings for this game
+Использовать рекомендуемые настройки для этой игры
+Usar la configuración recomendada para este juego
+
+Os ajustes que o pessoal do RPCS3 testou para cada jogo. A lista vem sozinha na primeira vez que um jogo de PS3 abrir.
+The settings the RPCS3 team tested for each game. The list downloads by itself the first time a PS3 game opens.
+Настройки, проверенные командой RPCS3 для каждой игры. Список загрузится сам при первом запуске игры PS3.
+Los ajustes que el equipo de RPCS3 probó para cada juego. La lista se descarga sola la primera vez que se abre un juego de PS3.
+
+Esse jogo não precisa de ajuste especial (não está na lista do RPCS3): ele usa a configuração normal.
+This game needs no special settings (it isn't on RPCS3's list): it uses the normal ones.
+Этой игре не нужны особые настройки (её нет в списке RPCS3): используются обычные.
+Este juego no necesita ajustes especiales (no está en la lista de RPCS3): usa la configuración normal.
+
+Ajustes que o pessoal do RPCS3 testou para esse jogo (valem quando ele abrir):
+Settings the RPCS3 team tested for this game (applied when it opens):
+Настройки, проверенные командой RPCS3 для этой игры (применяются при запуске):
+Ajustes que el equipo de RPCS3 probó para este juego (se aplican al abrirlo):
+
+Medidor de FPS
+FPS meter
+Счётчик FPS
+Medidor de FPS
+
+Simples (só o FPS)
+Simple (FPS only)
+Простой (только FPS)
+Simple (solo FPS)
+
+Completo (FPS, CPU, GPU e gráfico dos engasgos)
+Full (FPS, CPU, GPU and a stutter graph)
+Полный (FPS, CPU, GPU и график фризов)
+Completo (FPS, CPU, GPU y gráfico de tirones)
+
+Mostra no canto do jogo quantos quadros por segundo ele faz. No completo, cada pico no gráfico é um engasgo. Vale ao reabrir.
+Shows in the game's corner how many frames per second it runs. In full mode, each spike in the graph is a stutter. Applies on reopening.
+Показывает в углу игры, сколько кадров в секунду она выдаёт. В полном режиме каждый пик на графике — это фриз. Применяется при перезапуске.
+Muestra en la esquina del juego cuántos cuadros por segundo hace. En el completo, cada pico del gráfico es un tirón. Se aplica al reabrir.
+
+Mods e cheats
+Mods and cheats
+Моды и читы
+Mods y trucos
+
+Mods de 60 FPS, resolução, traduções e cheats. Escolha a pasta ou o .zip do mod como você baixou; o Ranga acha as pastas certas. Valem quando o jogo abrir de novo.
+60 FPS, resolution and translation mods, and cheats. Pick the mod's folder or .zip as you downloaded it; Ranga finds the right folders. They apply when the game opens again.
+Моды на 60 FPS, разрешение, переводы и читы. Выберите папку или .zip мода в том виде, как вы его скачали; Ranga сама найдёт нужные папки. Применяются при следующем запуске игры.
+Mods de 60 FPS, resolución, traducciones y trucos. Elige la carpeta o el .zip del mod tal como lo descargaste; Ranga encuentra las carpetas correctas. Se aplican cuando el juego se abra de nuevo.
+
+Adicionar mod (pasta)
+Add mod (folder)
+Добавить мод (папка)
+Añadir mod (carpeta)
+
+Adicionar mod (.zip)
+Add mod (.zip)
+Добавить мод (.zip)
+Añadir mod (.zip)
+
+Adicionar cheat (.txt)
+Add cheat (.txt)
+Добавить чит (.txt)
+Añadir truco (.txt)
+
+Abrir a pasta##mods
+Open the folder##mods
+Открыть папку##mods
+Abrir la carpeta##mods
+
+Copiando...
+Copying...
+Копирование...
+Copiando...
+
+Nenhum mod nesse jogo ainda.
+No mods for this game yet.
+Для этой игры пока нет модов.
+Todavía no hay mods en este juego.
+
+Escolha a pasta do mod
+Choose the mod's folder
+Выберите папку мода
+Elige la carpeta del mod
+
+Escolha o .zip do mod
+Choose the mod's .zip
+Выберите .zip мода
+Elige el .zip del mod
+
+Escolha o arquivo de cheat
+Choose the cheat file
+Выберите файл чита
+Elige el archivo de trucos
+
+Com os amigos
+With friends
+С друзьями
+Con los amigos
+
+compartilhado sozinho
+shared automatically
+делится автоматически
+compartido automáticamente
+
+Antes de abrir o jogo, os efeitos que seus amigos já compilaram entram no seu cache; quando você fecha, os seus vão para eles. Só junta o que falta, nunca apaga o seu. Precisa estar na sua conta do Ranga.
+Before the game opens, the effects your friends already compiled join your cache; when you close it, yours go to them. It only adds what is missing and never deletes yours. You need to be signed in to your Ranga account.
+Перед запуском игры эффекты, уже скомпилированные друзьями, добавляются в ваш кэш; когда вы закрываете игру, ваши уходят к ним. Добавляется только недостающее, ваше никогда не удаляется. Нужно войти в аккаунт Ranga.
+Antes de abrir el juego, los efectos que tus amigos ya compilaron entran en tu caché; cuando lo cierras, los tuyos van a ellos. Solo añade lo que falta y nunca borra lo tuyo. Necesitas haber iniciado sesión en tu cuenta de Ranga.
+
+Apagar minha conta
+Delete my account
+Удалить мой аккаунт
+Borrar mi cuenta
+
+Conta apagada
+Account deleted
+Аккаунт удалён
+Cuenta borrada
+
+Tudo da sua conta saiu do servidor do Ranga. Os seus jogos, saves e configurações neste PC continuam aqui.
+Everything from your account was removed from Ranga's server. Your games, saves and settings on this PC are still here.
+Все данные вашего аккаунта удалены с сервера Ranga. Ваши игры, сохранения и настройки на этом ПК остались.
+Todo lo de tu cuenta salió del servidor de Ranga. Tus juegos, partidas guardadas y ajustes en este PC siguen aquí.
+
+Isso apaga de vez, no servidor do Ranga: a conta, os amigos, as conversas, as fotos, os grupos que você criou, os saves na nuvem e o cache de efeitos. Não tem como desfazer.
+This permanently deletes, on Ranga's server: the account, friends, chats, photos, the groups you created, cloud saves and the effects cache. It cannot be undone.
+Это навсегда удалит с сервера Ranga: аккаунт, друзей, переписку, фото, созданные вами группы, облачные сохранения и кэш эффектов. Отменить нельзя.
+Esto borra para siempre, en el servidor de Ranga: la cuenta, los amigos, las conversaciones, las fotos, los grupos que creaste, las partidas en la nube y la caché de efectos. No se puede deshacer.
+
+Os jogos, saves e configurações deste PC não são apagados.
+The games, saves and settings on this PC are not deleted.
+Игры, сохранения и настройки на этом ПК не удаляются.
+Los juegos, partidas guardadas y ajustes de este PC no se borran.
+
+Digite APAGAR para confirmar
+Type APAGAR to confirm
+Введите APAGAR для подтверждения
+Escribe APAGAR para confirmar
+
+Apagando...
+Deleting...
+Удаление...
+Borrando...
+
+Apagar de vez
+Delete forever
+Удалить навсегда
+Borrar para siempre
+
+Sua senha
+Your password
+Ваш пароль
+Tu contraseña

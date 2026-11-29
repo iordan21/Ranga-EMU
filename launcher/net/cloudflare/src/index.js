@@ -12,6 +12,7 @@
 //   POST /conta/recuperar  nome, recuperacao, senha       -> conta, nome, tag, sessao, recuperacao (um novo)
 //   POST /conta/sair                                      (fecha esta sessão)
 //   POST /conta/senha      senha (a atual), nova          (fecha as outras sessões)
+//   POST /conta/apagar     senha                          (apaga a conta e tudo dela, de vez)
 //   POST /perfil           o cartão do perfil (PlayerProfile.cpp WriteCard)
 //   GET  /amigos           amigos (com os cartões), pedidos recebidos e enviados
 //   POST /amigos/pedir     nome (Nome#1234)               (aceita na hora se o outro já tinha pedido)
@@ -341,6 +342,36 @@ async function changePassword(env, me, fields) {
   await env.DB.batch([
     env.DB.prepare("UPDATE contas SET senha = ? WHERE id = ?").bind(await hashPassword(fresh), me.id),
     env.DB.prepare("DELETE FROM sessoes WHERE conta = ? AND chave != ?").bind(me.id, me.session),
+  ]);
+  return answer(200, { ok: 1 });
+}
+
+// Apaga a conta de vez, com a senha: tudo dela sai (sessões, amigos, mensagens, imagens, grupos que ela criou, nuvem,
+// cache, denúncias). Fica só o banimento por PC (pcs_banidos), que não é da conta: apagar não livra um PC banido.
+async function deleteAccount(env, me, fields) {
+  const row = await env.DB.prepare("SELECT senha FROM contas WHERE id = ?").bind(me.id).first();
+  if (!row || !(await checkPassword(fields.senha || "", row.senha))) return answer(403, { erro: "A senha não confere." });
+  const id = me.id;
+  const run = (sql) => env.DB.prepare(sql).bind(id);
+  await env.DB.batch([
+    run("DELETE FROM grupo_mensagens WHERE grupo IN (SELECT id FROM grupos WHERE dono = ?1)"),
+    run("DELETE FROM grupo_membros WHERE grupo IN (SELECT id FROM grupos WHERE dono = ?1)"),
+    run("DELETE FROM grupos WHERE dono = ?1"),
+    run("DELETE FROM grupo_mensagens WHERE de = ?1"),
+    run("DELETE FROM grupo_membros WHERE conta = ?1"),
+    run("DELETE FROM mensagens WHERE de = ?1 OR para = ?1"),
+    run("DELETE FROM imagens WHERE de = ?1 OR para = ?1"),
+    run("DELETE FROM conversas WHERE conta = ?1 OR com = ?1"),
+    run("DELETE FROM amizades WHERE a = ?1 OR b = ?1"),
+    run("DELETE FROM bloqueios WHERE quem = ?1 OR bloqueado = ?1"),
+    run("DELETE FROM midia WHERE conta = ?1"),
+    run("DELETE FROM nuvem_partes WHERE conta = ?1"),
+    run("DELETE FROM nuvem_arquivos WHERE conta = ?1"),
+    run("DELETE FROM cache_partes WHERE conta = ?1"),
+    run("DELETE FROM cache_pacotes WHERE conta = ?1"),
+    run("DELETE FROM denuncias WHERE de = ?1 OR contra = ?1"),
+    run("DELETE FROM sessoes WHERE conta = ?1"),
+    run("DELETE FROM contas WHERE id = ?1"),
   ]);
   return answer(200, { ok: 1 });
 }
@@ -806,7 +837,8 @@ async function cloudClear(env, me) {
 // ---- Cache de shaders do PS3 ----
 
 // O serial do jogo, como o RPCS3 nomeia a pasta (BLUS31270, NPUB30000...).
-const serialOk = (text) => /^[A-Z]{4}[0-9]{5}$/.test(String(text || ""));
+// Ou "NX" e o title id de um jogo de Switch (NX0100152000022000): o cache de shaders do Eden.
+const serialOk = (text) => /^([A-Z]{4}[0-9]{5}|NX[0-9A-F]{16})$/.test(String(text || ""));
 
 async function cacheList(env, me, game) {
   if (!serialOk(game)) return answer(400, { erro: "Jogo inválido." });
@@ -940,6 +972,7 @@ export default {
         return answer(200, { ok: 1 });
       }
       if (path === "/conta/senha") return changePassword(env, me, fields);
+      if (path === "/conta/apagar") return deleteAccount(env, me, fields);
       if (path === "/perfil") return storeCard(env, me, body);
       if (path === "/amigos/pedir") return ask(env, me, fields);
       if (path === "/amigos/responder") return respond(env, me, fields);

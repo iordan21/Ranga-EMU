@@ -1,7 +1,9 @@
 #include "Runner.hpp"
 #include "AlphaExtra.hpp"
 #include "Dlss5.hpp"
+#include "Ps3Patches.hpp"
 #include "Embed.hpp"
+#include "Idioma.hpp"
 #include "Rooms.hpp"
 #include "Systems.hpp"
 
@@ -283,6 +285,7 @@ std::string PlayerRpcnName(const std::wstring& root) {
 namespace {
 
 // Sets keys of one top-level section ("Net:", "Video:") of the PS3 core's config.yml; the other lines stay as they are.
+// A key "Sub/Key" is one inside that section's subsection ("Performance Overlay/Enabled").
 // Nothing to do while the file doesn't exist (the core makes it on its first start, with RPCS3's defaults).
 void SetPs3Config(const std::wstring& root, const char* section, const std::vector<std::pair<std::string, std::string>>& keys) {
     const std::wstring path = root + L"\\bios\\retroarch\\rpcs3\\config\\config.yml";
@@ -290,6 +293,7 @@ void SetPs3Config(const std::wstring& root, const char* section, const std::vect
     if (text.empty()) return;
     std::string out;
     bool inNet = false, changed = false;
+    std::string sub;
     size_t start = 0;
     while (start < text.size()) {
         size_t end = text.find('\n', start);
@@ -299,10 +303,13 @@ void SetPs3Config(const std::wstring& root, const char* section, const std::vect
         start = end + 1;
         const bool cr = !line.empty() && line.back() == '\r';
         if (cr) line.pop_back();
-        if (!line.empty() && line[0] != ' ') inNet = line == std::string(section) + ":";
+        if (!line.empty() && line[0] != ' ') inNet = line == std::string(section) + ":", sub.clear();
+        if (inNet && line.size() > 3 && line.rfind("  ", 0) == 0 && line[2] != ' ' && line.back() == ':') sub = line.substr(2, line.size() - 3);
         if (inNet) {
             for (const auto& [key, value] : keys) {
-                const std::string prefix = "  " + key + ":";
+                const size_t slash = key.find('/');
+                if (slash != std::string::npos && key.compare(0, slash, sub) != 0) continue;
+                const std::string prefix = slash == std::string::npos ? "  " + key + ":" : "    " + key.substr(slash + 1) + ":";
                 if (line.rfind(prefix, 0) != 0) continue;
                 const std::string wanted = prefix + " " + value;
                 if (line != wanted) line = wanted, changed = true;
@@ -336,8 +343,15 @@ void SetPs3Video(const std::wstring& root, const Game& game) {
     if (scale.empty() || scale == "auto") scale = low ? "100" : quality == L"otimo" ? "200" : "150";
     if (aniso.empty() || aniso == "auto") aniso = low ? "0" : "16";
     if (output.empty() || output == "auto") output = "fsr";
+    // The FPS meter: RPCS3's own performance overlay (FPS, frame time, CPU and GPU), drawn in the game's picture, with
+    // the frame time graph that shows the stutters as spikes.
+    const std::string meter = ReadCoreOption(game, "rpcs3_medidor");
+    const std::string on = meter == "completo" || meter == "simples" ? "true" : "false";
     SetPs3Config(root, "Video", {{"Resolution Scale", scale}, {"Anisotropic Filter Override", aniso},
-                                 {"Output Scaling Mode", output == "fsr" ? "FidelityFX Super Resolution" : output == "nitido" ? "Nearest" : "Bilinear"}});
+                                 {"Output Scaling Mode", output == "fsr" ? "FidelityFX Super Resolution" : output == "nitido" ? "Nearest" : "Bilinear"},
+                                 {"Performance Overlay/Enabled", on}, {"Performance Overlay/Enable Frametime Graph", meter == "completo" ? "true" : "false"},
+                                 {"Performance Overlay/Enable Framerate Graph", "false"},
+                                 {"Performance Overlay/Detail level", meter == "completo" ? "High" : "Minimal"}});
 }
 
 // This PC's password on Ranga's RPCN servers: made once (24 random hex digits) and kept in engines.ini; nobody types it.
@@ -559,7 +573,15 @@ void Runner::RunExternal(const std::wstring& root, const Game& game, const Optio
         const bool online = ReadCoreOption(game, "rpcs3_online") == "ligado";
         SetPs3Network(root, online);
         SetPs3Video(root, game);
+        // The PS3's own language follows Ranga's, so a game that has it opens in it.
+        const std::string code = Idioma::Code(Idioma::Current());
+        SetPs3Config(root, "System", {{"Language", code == "pt" ? "Portuguese (Brazil)" : code == "ru" ? "Russian" : code == "es" ? "Spanish" : "English (US)"}});
         if (online) WriteRpcnAccount(root, game);
+        // RPCS3's recommended settings for this game, unless the player turned them off on its page (Ps3Patches.hpp).
+        Report(State::Preparing, L"Conferindo a configuração recomendada para esse jogo...");
+        RefreshPs3ConfigDb(root);
+        const std::string aniso = ReadCoreOption(game, "rpcs3_anisotropico");
+        ApplyPs3RecommendedConfig(root, game.serial, ReadCoreOption(game, "rpcs3_config_recomendada") != "desligado", aniso.empty() || aniso == "auto");
     }
     if (engine.native && options.beforeStart) {
         Report(State::Preparing, L"Juntando o cache de efeitos dos amigos...");
@@ -591,6 +613,23 @@ void Runner::RunExternal(const std::wstring& root, const Game& game, const Optio
             if (local == nullptr && running.size() == 1) local = &running.front();
             if (local != nullptr) command += L" --option \"eden_sala_endereco=127.0.0.1:" + std::to_wstring(local->port) + L"\"";
         }
+    }
+    // The PS3's community patches the player switched on for this game (the others of it go off), when the database
+    // is here (Ps3Patches.hpp).
+    if (engine.native && game.system == L"PS3" && !game.serial.empty() && Exists(Ps3PatchFile(root)))
+        command += L" --option \"rpcs3_patches=" + game.serial + L"|" + Wide(ReadCoreOption(game, "rpcs3_patches_ligados")) + L"\"";
+    // The console's language is Ranga's (pt, en, ru, es): a game that has it opens in it, as on a console set to it.
+    // Ranga Retro answers the cores that ask (RANGA_IDIOMA); the 3DS, PSP and Switch take it as their own option.
+    // Consoles whose system has no Portuguese (GameCube, Wii, DS, Dreamcast) stay as they are.
+    {
+        const std::string code = Idioma::Code(Idioma::Current());
+        SetEnvironmentVariableW(L"RANGA_IDIOMA", Wide(code).c_str());
+        const auto pick = [&](const char* pt, const char* en, const char* ru, const char* es) { return code == "pt" ? pt : code == "ru" ? ru : code == "es" ? es : en; };
+        std::string option;
+        if (game.system == L"3DS") option = std::string("citra_language_value=") + pick("Portuguese", "English", "Russian", "Spanish");
+        else if (game.system == L"PSP") option = std::string("ppsspp_language=") + pick("Portuguese", "English", "Russian", "Spanish");
+        else if (game.system == L"SWITCH") option = "eden_idioma=" + code;
+        if (engine.native && !option.empty()) command += L" --option \"" + Wide(option) + L"\"";
     }
     // The PC that runs the Xbox hub reaches it here too, not through its own tunnel.
     if (options.room.empty() && engine.native && game.system == L"XBOX" && ReadCoreOption(game, "xemu_network_backend") == "udp") {

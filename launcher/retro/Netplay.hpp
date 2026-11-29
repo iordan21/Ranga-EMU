@@ -52,6 +52,8 @@ void FrameDone();
 void Resync();
 // What the window title shows: who is in, or what it waits for. Empty when nothing is worth saying.
 std::wstring Status();
+// The farthest friend's ping in ms, measured by the player who runs the game; -1 for the others or before one came.
+int FriendPing();
 void Stop();
 
 }

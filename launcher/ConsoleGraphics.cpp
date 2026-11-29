@@ -170,6 +170,8 @@ const std::vector<GraphicsOption> kPs3 = {
      "Deixa nítidas as texturas do chão e das paredes vistas de longe; quase não pesa. Vale ao reabrir."},
     {"Imagem", "rpcs3_saida", "Ajuste à tela", {{"auto", "Automático (FSR)"}, {"fsr", "FSR (nítido)"}, {"suave", "Suave"}, {"nitido", "Pixels (sem filtro)"}},
      "Como a imagem é esticada até o tamanho da tela. Vale ao reabrir."},
+    {"Imagem", "rpcs3_medidor", "Medidor de FPS", {{"auto", "Desligado"}, {"simples", "Simples (só o FPS)"}, {"completo", "Completo (FPS, CPU, GPU e gráfico dos engasgos)"}},
+     "Mostra no canto do jogo quantos quadros por segundo ele faz. No completo, cada pico no gráfico é um engasgo. Vale ao reabrir."},
     {"Controles", "rpcs3_jogadores", "Jogadores no mesmo PC", {{"auto", "Automático (1)"}, {"2", "2"}, {"3", "3"}, {"4", "4"}},
      "Um controle por jogador ligado no PC, para jogos de PS3 com tela dividida ou vários jogadores na mesma TV (como Call of Duty ou LittleBigPlanet). Deixe em 1 quando jogar sozinho. Vale ao reabrir."},
 };

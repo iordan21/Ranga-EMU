@@ -617,6 +617,8 @@ void Resync() {
     if (s != nullptr && s->slot == 0) SendState();
 }
 
+int FriendPing() { return s != nullptr && s->slot == 0 ? s->worstPing : -1; }
+
 std::wstring Status() {
     if (s == nullptr) return L"";
     if (s->slot < 0) return L"online: conectando";

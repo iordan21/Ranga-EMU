@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <vector>
 
 namespace Ranga {
@@ -188,14 +189,16 @@ int UnpackPs3Cache(const std::string& raw, const std::wstring& folder) {
     return written;
 }
 
-Ps3CacheReport SendPs3Cache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& serial) {
+namespace {
+
+// One account's pack for one game at the central: sent when it changed since it last went.
+Ps3CacheReport SendPack(const std::wstring& root, const std::string& account, const std::string& session, const std::string& game, const std::string& raw, int files) {
     Ps3CacheReport report;
-    if (!SerialOk(serial) || account.empty() || session.empty()) return report;
-    const std::string raw = PackPs3Cache(CacheFolder(root, serial), &report.files);
+    report.files = files;
     if (raw.empty()) return report;
     const std::string hash = LocalHash(raw);
     auto state = ReadState(root, account);
-    const std::string key = "enviado\t" + Utf8(serial);
+    const std::string key = "enviado\t" + game;
     if (state[key] == hash) return report;
     const std::string packed = Deflate(raw);
     if (packed.empty() || packed.size() > kMaxPack) {
@@ -212,7 +215,7 @@ Ps3CacheReport SendPs3Cache(const std::wstring& root, const std::string& account
         }
     }
     const HttpResult closed = CentralCall(root, "POST", "/cache/fechar",
-                                          "jogo\t" + Utf8(serial) + "\nhash\t" + hash + "\ntamanho\t" + std::to_string(packed.size()) + "\nbruto\t" + std::to_string(raw.size()) +
+                                          "jogo\t" + game + "\nhash\t" + hash + "\ntamanho\t" + std::to_string(packed.size()) + "\nbruto\t" + std::to_string(raw.size()) +
                                               "\npartes\t" + std::to_string(pieces) + "\n",
                                           session, 30000);
     if (closed.status != 200) {
@@ -225,10 +228,11 @@ Ps3CacheReport SendPs3Cache(const std::wstring& root, const std::string& account
     return report;
 }
 
-Ps3CacheReport FetchPs3Cache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& serial) {
+// The friends' packs for game not merged here yet, each handed to merge (what it wrote, or -1 when it was not usable).
+template <typename Merge>
+Ps3CacheReport FetchPacks(const std::wstring& root, const std::string& account, const std::string& session, const std::string& game, Merge merge) {
     Ps3CacheReport report;
-    if (!SerialOk(serial) || account.empty() || session.empty()) return report;
-    const HttpResult list = CentralCall(root, "GET", "/cache?jogo=" + Utf8(serial), "", session, 15000);
+    const HttpResult list = CentralCall(root, "GET", "/cache?jogo=" + game, "", session, 15000);
     if (list.status != 200) {
         report.error = Problem(list);
         return report;
@@ -238,7 +242,7 @@ Ps3CacheReport FetchPs3Cache(const std::wstring& root, const std::string& accoun
     for (const auto& line : Split(list.body, '\n')) {
         const auto p = Split(line, '\t');
         if (p.size() != 7 || p[0] != "p" || p[1] == account) continue;
-        const std::string key = "juntado\t" + Utf8(serial) + "\t" + p[1];
+        const std::string key = "juntado\t" + game + "\t" + p[1];
         if (state[key] == p[2]) continue;
         const long long raw = std::atoll(p[4].c_str()), parts = std::atoll(p[5].c_str());
         if (raw <= 0 || static_cast<size_t>(raw) > kMaxRaw || parts < 1 || parts > 64) continue;
@@ -251,7 +255,7 @@ Ps3CacheReport FetchPs3Cache(const std::wstring& root, const std::string& accoun
         }
         std::string bytes;
         if (!ok || !Inflate(Unbase64(text), static_cast<size_t>(raw), bytes) || LocalHash(bytes) != p[2]) continue;
-        const int written = UnpackPs3Cache(bytes, CacheFolder(root, serial));
+        const int written = merge(bytes);
         if (written < 0) continue;
         report.files += written;
         ++report.packs;
@@ -260,6 +264,132 @@ Ps3CacheReport FetchPs3Cache(const std::wstring& root, const std::string& accoun
     }
     if (changed) WriteState(root, account, state);
     return report;
+}
+
+// The Switch's shader cache (Eden's shader\<title id>\vulkan.bin): "yuzucach", the format's version, then one entry
+// per pipeline, appended as the game meets it: u32 count of shaders, each shader (its code and what it reads), then
+// the pipeline's key. The other file there, vulkan_pipelines.bin, is the video driver's own and stays on each PC.
+// Sizes as Eden's source has them (video_core/shader_environment.cpp, vk_pipeline_cache.h); a file that does not
+// read exactly to its end with them is not touched.
+constexpr size_t kGraphicsKey = 1048;  // sizeof(Vulkan::GraphicsPipelineCacheKey)
+constexpr size_t kComputeKey = 24;     // sizeof(Vulkan::ComputePipelineCacheKey)
+
+bool SwitchEntries(const std::string& data, std::vector<std::pair<size_t, size_t>>& entries) {
+    entries.clear();
+    if (data.size() < 12 || data.compare(0, 8, "yuzucach") != 0) return false;
+    const auto u32 = [&](size_t at) {
+        uint32_t value = 0;
+        for (int i = 0; i < 4; ++i) value |= static_cast<uint32_t>(static_cast<unsigned char>(data[at + i])) << (8 * i);
+        return value;
+    };
+    const auto u64 = [&](size_t at) { return static_cast<uint64_t>(u32(at)) | static_cast<uint64_t>(u32(at + 4)) << 32; };
+    size_t at = 12;
+    while (at < data.size()) {
+        const size_t start = at;
+        if (at + 4 > data.size()) return false;
+        const uint32_t shaders = u32(at);
+        at += 4;
+        if (shaders < 1 || shaders > 6) return false;
+        uint32_t first = 0;
+        for (uint32_t i = 0; i < shaders; ++i) {
+            if (at + 68 > data.size()) return false;
+            const uint64_t code = u64(at), textures = u64(at + 8), formats = u64(at + 16), values = u64(at + 24), replaced = u64(at + 32);
+            const uint32_t stage = u32(at + 64);
+            if (stage > 6 || code > (1u << 24) || textures > 4096 || formats > 4096 || values > 65536 || replaced > 65536) return false;
+            if (i == 0) first = stage;
+            at += 68 + code + textures * 8 + formats * 8 + values * 12 + replaced * 12;
+            at += stage == 5 ? 16 : 0x50 + (stage == 3 ? 32 : 0);
+            if (at > data.size()) return false;
+        }
+        at += first == 5 ? kComputeKey : kGraphicsKey;
+        if (at > data.size()) return false;
+        entries.push_back({start, at - start});
+    }
+    return true;
+}
+
+std::wstring SwitchCacheFile(const std::wstring& root, const std::wstring& titleId) {
+    return root + L"\\bios\\retroarch\\eden\\shader\\" + Lower(titleId) + L"\\vulkan.bin";
+}
+
+bool TitleIdOk(const std::wstring& id) {
+    if (id.size() != 16) return false;
+    for (const wchar_t c : id)
+        if (!iswxdigit(c)) return false;
+    return true;
+}
+
+std::string SwitchGame(const std::wstring& titleId) {
+    std::string id = Utf8(titleId);
+    for (auto& c : id) c = static_cast<char>(toupper(static_cast<unsigned char>(c)));
+    return "NX" + id;
+}
+
+}
+
+Ps3CacheReport SendPs3Cache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& serial) {
+    if (!SerialOk(serial) || account.empty() || session.empty()) return {};
+    int files = 0;
+    const std::string raw = PackPs3Cache(CacheFolder(root, serial), &files);
+    return SendPack(root, account, session, Utf8(serial), raw, files);
+}
+
+Ps3CacheReport FetchPs3Cache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& serial) {
+    if (!SerialOk(serial) || account.empty() || session.empty()) return {};
+    return FetchPacks(root, account, session, Utf8(serial), [&](const std::string& bytes) { return UnpackPs3Cache(bytes, CacheFolder(root, serial)); });
+}
+
+bool SwitchCacheShared(const std::wstring& root) { return ReadIni(Ini(root), L"Ranga", L"cache_switch", L"1") != L"0"; }
+
+void SetSwitchCacheShared(const std::wstring& root, bool on) {
+    EnsureUnicodeIni(Ini(root));
+    WritePrivateProfileStringW(L"Ranga", L"cache_switch", on ? L"1" : L"0", Ini(root).c_str());
+}
+
+int MergeSwitchCache(const std::string& theirs, const std::wstring& file) {
+    std::vector<std::pair<size_t, size_t>> their, our;
+    if (!SwitchEntries(theirs, their)) return -1;
+    std::string mine = ReadBytes(file);
+    const bool fresh = mine.empty();
+    if (fresh) mine = theirs.substr(0, 12);
+    // Only a file of the same version: Eden deletes one of another version, so a friend's from another Eden never
+    // costs this PC its own.
+    else if (!SwitchEntries(mine, our) || mine.compare(0, 12, theirs, 0, 12) != 0) return -1;
+    std::set<std::string> have;
+    for (const auto& [at, size] : our) have.insert(LocalHash(mine.substr(at, size)));
+    std::string added;
+    int count = 0;
+    for (const auto& [at, size] : their) {
+        std::string entry = theirs.substr(at, size);
+        if (!have.insert(LocalHash(entry)).second) continue;
+        added += entry;
+        ++count;
+    }
+    if (count == 0) return 0;
+    // Appended, the way Eden itself writes it: what was there stays byte for byte.
+    MakeFolders(fs::path(file).parent_path().wstring());
+    const HANDLE handle = CreateFileW(file.c_str(), FILE_APPEND_DATA, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return -1;
+    const std::string out = (fresh ? mine : std::string()) + added;
+    DWORD put = 0;
+    const bool ok = WriteFile(handle, out.data(), static_cast<DWORD>(out.size()), &put, nullptr) && put == out.size();
+    CloseHandle(handle);
+    return ok ? count : -1;
+}
+
+Ps3CacheReport SendSwitchCache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& titleId) {
+    if (!TitleIdOk(titleId) || account.empty() || session.empty()) return {};
+    const std::string raw = ReadBytes(SwitchCacheFile(root, titleId));
+    std::vector<std::pair<size_t, size_t>> entries;
+    // Only a file Ranga can read entry by entry goes: the friends merge it that way.
+    if (raw.size() > kMaxRaw || !SwitchEntries(raw, entries) || entries.empty()) return {};
+    return SendPack(root, account, session, SwitchGame(titleId), raw, static_cast<int>(entries.size()));
+}
+
+Ps3CacheReport FetchSwitchCache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& titleId) {
+    if (!TitleIdOk(titleId) || account.empty() || session.empty()) return {};
+    const std::wstring file = SwitchCacheFile(root, titleId);
+    return FetchPacks(root, account, session, SwitchGame(titleId), [&](const std::string& bytes) { return MergeSwitchCache(bytes, file); });
 }
 
 }

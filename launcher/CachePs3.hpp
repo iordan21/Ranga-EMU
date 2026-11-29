@@ -25,6 +25,16 @@ Ps3CacheReport FetchPs3Cache(const std::wstring& root, const std::string& accoun
 // Sends this PC's cache for serial when it changed since it last went.
 Ps3CacheReport SendPs3Cache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& serial);
 
+// The Switch's the same way (Eden's shader\<title id>\vulkan.bin, a pack per account and game "NX<title id>"): the
+// friends' pipelines this PC does not have yet are appended to its file before the game opens, nothing of it replaced.
+// engines.ini [Ranga] cache_switch, on unless "0".
+bool SwitchCacheShared(const std::wstring& root);
+void SetSwitchCacheShared(const std::wstring& root, bool on);
+Ps3CacheReport FetchSwitchCache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& titleId);
+Ps3CacheReport SendSwitchCache(const std::wstring& root, const std::string& account, const std::string& session, const std::wstring& titleId);
+// Tests: merges a friend's vulkan.bin into file; the pipelines added, or -1 when one of them is not readable.
+int MergeSwitchCache(const std::string& theirs, const std::wstring& file);
+
 // Tests: the pack of a cache folder and its merge into another, without the central.
 std::string PackPs3Cache(const std::wstring& folder, int* files = nullptr);
 int UnpackPs3Cache(const std::string& pack, const std::wstring& folder);

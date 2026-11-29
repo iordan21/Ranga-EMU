@@ -21,7 +21,11 @@
 #include "Cloud.hpp"
 #include "CrashReport.hpp"
 #include "ControleDb.hpp"
+#include "PadsHid.hpp"
 #include "CachePs3.hpp"
+#include "Ps3Patches.hpp"
+#include "SwitchMods.hpp"
+#include "ConsoleTest.hpp"
 
 #include <d3d11.h>
 #include <shellapi.h>
@@ -605,7 +609,9 @@ public:
         const bool directInputChosen = std::getenv("SDL_DIRECTINPUT_ENABLED") != nullptr;
         if (!directInputChosen) SDL_SetHint("SDL_DIRECTINPUT_ENABLED", "0");
         if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) return;
-        if (!directInputChosen && SDL_NumJoysticks() == 0) {
+        // Or when Windows has more pads plugged in than were found: a generic one that only DirectInput reads is there
+        // with an Xbox or PlayStation pad (PadsHid.hpp).
+        if (!directInputChosen && SDL_NumJoysticks() < std::max(1, HidGamepadCount())) {
             SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
             SDL_SetHint("SDL_DIRECTINPUT_ENABLED", "1");
             if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) return;
@@ -974,6 +980,8 @@ struct Client {
         if (backupThread.joinable()) backupThread.join();
         if (setupThread.joinable()) setupThread.join();
         if (dlss5Thread.joinable()) dlss5Thread.join();
+        if (patchesThread.joinable()) patchesThread.join();
+        if (modsThread.joinable()) modsThread.join();
         if (cloudThread.joinable()) cloudThread.join();
         if (packageThread.joinable()) packageThread.join();
         if (githubThread.joinable()) githubThread.join();
@@ -4098,8 +4106,10 @@ struct Client {
         if (game.system == L"PSP" && EngineFor(game.system).native) PspOnlineSection(game, label, scale);
         if (game.system == L"3DS" && EngineFor(game.system).native) Room3dsSection(game, label, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3OnlineSection(game, label, labelWidth, scale);
+        if (game.system == L"PS3" && EngineFor(game.system).native) Ps3PatchesSection(game, labelWidth, scale);
         if (game.system == L"XBOX" && EngineFor(game.system).native) XboxOnlineSection(game, label, labelWidth, scale);
         if (game.system == L"SWITCH" && EngineFor(game.system).native) ShaderCacheSection(game, label, labelWidth, scale);
+        if (game.system == L"SWITCH" && EngineFor(game.system).native) SwitchModsSection(game, labelWidth, scale);
         if (game.system == L"SWITCH" && EngineFor(game.system).native) {
             // Eden's multiplayer rooms: the game's local wireless / LAN mode goes through a room over UDP. The core
             // joins or hosts the room when the game starts, so nothing here changes a game that is already open.
@@ -4610,10 +4620,104 @@ struct Client {
     }
 
     // Cache de shaders: the Switch game's portable shader cache (Eden's vulkan.bin) fetched from the PC that hosts
-    // (its classics' server, /ranga/shaders/<id>.bin), so the first races don't stutter while shaders compile. It
-    // replaces the one here only when bigger (more shaders); the GPU's own part (vulkan_pipelines.bin) is rebuilt here.
+    // (its classics' server, /ranga/shaders/<id>.bin), so the first races don't stutter while shaders compile. Merged
+    // into the one here (only the pipelines it lacks, CachePs3.hpp); the GPU's own part (vulkan_pipelines.bin) is
+    // rebuilt here. With the friends through the central it goes by itself (cache_switch), before and after each game.
     std::atomic<bool> shaderBusy{false};
     std::string shaderResult; // under probeLock
+
+    // The Switch game's mods and cheats (SwitchMods.hpp): the list with a switch for each, and buttons that add a
+    // mod (folder or .zip) or a cheat file. Adding copies files, so it runs off the drawing thread.
+    std::wstring modsFor;
+    std::vector<SwitchMod> mods;
+    std::wstring modsMessage;
+    std::thread modsThread;
+    std::atomic<bool> modsBusy{false};
+    std::mutex modsLock;
+
+    void SwitchModsSection(const Game& game, float labelWidth, float scale) {
+        const std::wstring id = DetectSwitchContent(game.folder).titleId;
+        if (id.size() != 16) return;
+        const std::wstring root = library.Root();
+        if (modsFor != game.titleId && !modsBusy) {
+            std::lock_guard guard(modsLock);
+            modsFor = game.titleId;
+            mods = ListSwitchMods(root, id);
+            modsMessage.clear();
+        }
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::Separator();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+        ImGui::TextUnformatted("Mods e cheats");
+        ImGui::PopStyleColor();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Mods de 60 FPS, resolução, traduções e cheats. Escolha a pasta ou o .zip do mod como você baixou; o Ranga acha as pastas certas. "
+                            "Valem quando o jogo abrir de novo.");
+        ImGui::PopTextWrapPos();
+        const bool running = runner.Busy() && runner.TitleId() == game.titleId;
+        const auto add = [&](std::wstring path, bool cheat) {
+            if (path.empty()) return;
+            if (modsThread.joinable()) modsThread.join();
+            modsBusy = true;
+            modsThread = std::thread([this, root, id, path, cheat, page = game.titleId] {
+                const std::wstring why = cheat ? AddSwitchCheat(root, id, path) : AddSwitchMod(root, id, path);
+                std::lock_guard guard(modsLock);
+                if (modsFor == page) {
+                    mods = ListSwitchMods(root, id);
+                    modsMessage = why.empty() ? L"Pronto: " + FileName(path) + L" entrou nos mods." : why;
+                }
+                modsBusy = false;
+            });
+        };
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::BeginDisabled(modsBusy || running);
+        if (ImGui::Button("Adicionar mod (pasta)")) add(PickPath(L"Escolha a pasta do mod", nullptr, nullptr), false);
+        ImGui::SameLine();
+        if (ImGui::Button("Adicionar mod (.zip)")) add(PickPath(L"Escolha o .zip do mod", L"Mod em .zip", L"*.zip"), false);
+        ImGui::SameLine();
+        if (ImGui::Button("Adicionar cheat (.txt)")) add(PickPath(L"Escolha o arquivo de cheat", L"Cheat do Switch", L"*.txt"), true);
+        ImGui::SameLine();
+        if (ImGui::Button("Abrir a pasta##mods")) {
+            MakeFolders(SwitchModsFolder(root, id));
+            ShellExecuteW(window, L"open", SwitchModsFolder(root, id).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        ImGui::EndDisabled();
+        std::lock_guard guard(modsLock);
+        if (modsBusy) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::TextDisabled("Copiando...");
+        }
+        if (!modsMessage.empty()) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", Utf8(modsMessage).c_str());
+            ImGui::PopTextWrapPos();
+        }
+        if (mods.empty()) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::TextDisabled("Nenhum mod nesse jogo ainda.");
+        }
+        ImGui::BeginDisabled(running || modsBusy);
+        for (size_t i = 0; i < mods.size(); ++i) {
+            SwitchMod& mod = mods[i];
+            ImGui::SetCursorPosX(labelWidth);
+            bool on = mod.on;
+            if (ImGui::Checkbox((Utf8(mod.name) + "##mod" + std::to_string(i)).c_str(), &on)) {
+                const std::wstring why = SetSwitchModOn(root, id, mod.name, on);
+                if (why.empty()) mod.on = on;
+                else modsMessage = why;
+            }
+            ImGui::SameLine();
+            std::string kinds;
+            if (mod.code) kinds += "código";
+            if (mod.files) kinds += std::string(kinds.empty() ? "" : ", ") + "arquivos do jogo";
+            if (mod.cheats) kinds += std::string(kinds.empty() ? "" : ", ") + "cheats (todos ligados)";
+            ImGui::TextDisabled("%s", kinds.c_str());
+        }
+        ImGui::EndDisabled();
+    }
 
     template <typename Label> void ShaderCacheSection(const Game& game, Label& label, float labelWidth, float scale) {
         const std::wstring id = DetectSwitchContent(game.folder).titleId;
@@ -4640,19 +4744,11 @@ struct Client {
                         if (source.find(L"github") != std::wstring::npos) continue;
                         const HttpResult answer = HttpRequest("GET", Utf8(source) + "/ranga/shaders/" + Utf8(Lower(id)) + ".bin", "", "", "RangaEmu", 120000);
                         if (answer.status != 200 || answer.body.size() < 64) continue;
-                        if (answer.body.size() <= size) {
-                            result = "O seu cache já é do mesmo tamanho ou maior: nada mudou.";
-                            break;
-                        }
-                        CreateDirectoryW((root + L"\\bios\\retroarch\\eden\\shader").c_str(), nullptr);
-                        CreateDirectoryW(local.substr(0, local.find_last_of(L'\\')).c_str(), nullptr);
-                        if (FILE* file = _wfopen(local.c_str(), L"wb")) {
-                            std::fwrite(answer.body.data(), 1, answer.body.size(), file);
-                            std::fclose(file);
-                            char text[160];
-                            std::snprintf(text, sizeof(text), "Cache de %.1f MB baixado: as primeiras corridas não devem mais travar.", answer.body.size() / 1048576.0);
-                            result = text;
-                        }
+                        const int added = MergeSwitchCache(answer.body, local);
+                        if (added < 0) result = "O cache do outro PC é de outra versão do Ranga: nada mudou.";
+                        else if (added == 0) result = "Você já tem todos os efeitos desse cache: nada mudou.";
+                        else result = std::to_string(added) + " efeitos novos juntados ao seu cache: as primeiras partidas devem travar menos.";
+                        (void)size;
                         break;
                     }
                     std::lock_guard guard(probeLock);
@@ -4674,6 +4770,17 @@ struct Client {
             ImGui::TextDisabled("Este PC hospeda: o cache dele vai para os amigos sozinho, pela sala dos clássicos.");
         else
             ImGui::TextDisabled("Os shaders que o PC que hospeda já compilou neste jogo, para as primeiras partidas não travarem. Não contém o jogo.");
+        ImGui::PopTextWrapPos();
+        // The friends' through the central, by itself before and after each game (CachePs3.hpp).
+        bool shared = SwitchCacheShared(library.Root());
+        label("Com os amigos");
+        if (ImGui::Checkbox("##switchcache", &shared)) SetSwitchCacheShared(library.Root(), shared);
+        ImGui::SameLine();
+        ImGui::TextDisabled(shared ? "compartilhado sozinho" : "só neste PC");
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Antes de abrir o jogo, os efeitos que seus amigos já compilaram entram no seu cache; quando você fecha, os seus vão para eles. "
+                            "Só junta o que falta, nunca apaga o seu. Precisa estar na sua conta do Ranga.");
         ImGui::PopTextWrapPos();
     }
 
@@ -4720,6 +4827,130 @@ struct Client {
             if (const auto pass = value("Password")) password = !pass->empty();
         }
         return {password ? name : std::string(), password};
+    }
+
+    // The PS3's community patches for the game on the page (Ps3Patches.hpp): the list, read once from what the PS3 core
+    // last listed, and a button that downloads the database again and lists anew, off the drawing thread.
+    std::wstring patchesFor;
+    std::vector<Ps3Patch> patches;
+    std::string patchesError;
+    std::string recommendedConfig;  // what Ranga would write for the game on the page (Ps3RecommendedConfig)
+    std::thread patchesThread;
+    std::atomic<bool> patchesBusy{false};
+    std::mutex patchesLock;
+
+    // RPCS3's recommended settings for the game (Ps3Patches.hpp): on unless the player turns them off, with what they change.
+    void Ps3RecommendedSection(const Game& game, float labelWidth, float scale) {
+        const bool running = runner.Busy() && runner.TitleId() == game.titleId;
+        bool on = ReadCoreOption(game, "rpcs3_config_recomendada") != "desligado";
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::BeginDisabled(running);
+        if (ImGui::Checkbox("Usar a configuração recomendada para esse jogo", &on)) WriteCoreOption(game, "rpcs3_config_recomendada", on ? "ligado" : "desligado");
+        ImGui::EndDisabled();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        std::lock_guard guard(patchesLock);
+        if (!Exists(Ps3ConfigDbFile(library.Root())))
+            ImGui::TextDisabled("Os ajustes que o pessoal do RPCS3 testou para cada jogo. A lista vem sozinha na primeira vez que um jogo de PS3 abrir.");
+        else if (recommendedConfig.empty())
+            ImGui::TextDisabled("Esse jogo não precisa de ajuste especial (não está na lista do RPCS3): ele usa a configuração normal.");
+        else {
+            ImGui::TextDisabled("Ajustes que o pessoal do RPCS3 testou para esse jogo (valem quando ele abrir):");
+            for (size_t start = 0; start < recommendedConfig.size();) {
+                size_t end = recommendedConfig.find('\n', start);
+                if (end == std::string::npos) end = recommendedConfig.size();
+                const std::string line = recommendedConfig.substr(start, end - start);
+                start = end + 1;
+                // Only the settings themselves ("Write Color Buffers: true"), not the section names.
+                if (line.empty() || line[0] != ' ' || line.back() == ':') continue;
+                ImGui::SetCursorPosX(labelWidth + 30 * scale);
+                ImGui::TextDisabled("%s", line.substr(line.find_first_not_of(" -")).c_str());
+            }
+        }
+        ImGui::PopTextWrapPos();
+    }
+
+    void Ps3PatchesSection(const Game& game, float labelWidth, float scale) {
+        if (patchesFor != game.titleId && !patchesBusy) {
+            std::lock_guard guard(patchesLock);
+            patchesFor = game.titleId;
+            patches = ReadPs3Patches(game.workspace);
+            recommendedConfig = Ps3RecommendedConfig(library.Root(), game.serial, true);
+            patchesError.clear();
+        }
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::Separator();
+        Ps3RecommendedSection(game, labelWidth, scale);
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+        ImGui::TextUnformatted("Patches da comunidade");
+        ImGui::PopStyleColor();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Correções feitas pela comunidade do RPCS3: 60 FPS, pular vídeos, tirar o borrão... Marque as que quiser; valem quando o jogo abrir de novo.");
+        ImGui::PopTextWrapPos();
+        const bool running = runner.Busy() && runner.TitleId() == game.titleId;
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::BeginDisabled(patchesBusy || running);
+        if (ImGui::Button(patches.empty() ? "Buscar patches" : "Atualizar a lista")) {
+            if (patchesThread.joinable()) patchesThread.join();
+            patchesBusy = true;
+            patchesThread = std::thread([this, root = library.Root(), serial = game.serial, workspace = game.workspace, id = game.titleId] {
+                DownloadPs3ConfigDb(root);
+                const std::string config = Ps3RecommendedConfig(root, serial, true);
+                std::string error = DownloadPs3Patches(root);
+                std::vector<Ps3Patch> list;
+                if (error.empty()) list = ListPs3Patches(root, serial, workspace, error);
+                std::lock_guard guard(patchesLock);
+                if (patchesFor == id) {
+                    recommendedConfig = config;
+                    patches = list;
+                    patchesError = !error.empty() ? error : list.empty() ? "Esse jogo ainda não tem patches da comunidade." : "";
+                }
+                patchesBusy = false;
+            });
+        }
+        ImGui::EndDisabled();
+        std::lock_guard guard(patchesLock);
+        if (patchesBusy) {
+            ImGui::SameLine();
+            ImGui::TextDisabled("Buscando...");
+        }
+        if (!patchesError.empty()) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::TextDisabled("%s", patchesError.c_str());
+        }
+        // The chosen ones, by name, in the game's core options ("a|b|c").
+        std::string chosen = ReadCoreOption(game, "rpcs3_patches_ligados");
+        std::set<std::string> on;
+        for (size_t start = 0; start < chosen.size();) {
+            size_t bar = chosen.find('|', start);
+            if (bar == std::string::npos) bar = chosen.size();
+            if (bar > start) on.insert(chosen.substr(start, bar - start));
+            start = bar + 1;
+        }
+        ImGui::BeginDisabled(running);
+        for (size_t i = 0; i < patches.size(); ++i) {
+            const auto& patch = patches[i];
+            ImGui::SetCursorPosX(labelWidth);
+            bool checked = on.count(patch.name) != 0;
+            if (ImGui::Checkbox((patch.name + "##patch" + std::to_string(i)).c_str(), &checked)) {
+                if (checked) on.insert(patch.name);
+                else on.erase(patch.name);
+                std::string joined;
+                for (const auto& name : on) joined += (joined.empty() ? "" : "|") + name;
+                WriteCoreOption(game, "rpcs3_patches_ligados", joined);
+            }
+            if (!patch.author.empty() || !patch.notes.empty()) {
+                ImGui::SetCursorPosX(labelWidth + 30 * scale);
+                ImGui::PushTextWrapPos(0);
+                ImGui::TextDisabled("%s%s%s", patch.author.empty() ? "" : ("por " + patch.author).c_str(), !patch.author.empty() && !patch.notes.empty() ? " — " : "",
+                                    patch.notes.c_str());
+                ImGui::PopTextWrapPos();
+            }
+        }
+        ImGui::EndDisabled();
     }
 
     template <typename Label> void Ps3OnlineSection(const Game& game, Label& label, float labelWidth, float scale) {
@@ -6111,6 +6342,15 @@ struct Client {
             run.beforeStart = [root, serial, account, session] { FetchPs3Cache(root, account, session, serial); };
             run.afterEnd = [root, serial, account, session] { SendPs3Cache(root, account, session, serial); };
         }
+        // The Switch's the same way, by the game's title id (Eden's shader folder).
+        if (game.system == L"SWITCH" && !profile.session.empty() && !profile.accountId.empty() && SwitchCacheShared(library.Root())) {
+            const std::wstring root = library.Root(), id = DetectSwitchContent(game.folder).titleId;
+            const std::string account = profile.accountId, session = profile.session;
+            if (id.size() == 16) {
+                run.beforeStart = [root, id, account, session] { FetchSwitchCache(root, account, session, id); };
+                run.afterEnd = [root, id, account, session] { SendSwitchCache(root, account, session, id); };
+            }
+        }
         runner.Start(library.Root(), game, run);
         logDirty = true;
     }
@@ -6403,6 +6643,16 @@ struct Client {
     std::array<char, 64> accName{}, accCode{};
     std::array<char, 129> accPass{}, accPass2{};
     std::thread accountThread;
+    // "Apagar minha conta" (the central's /conta/apagar): the password and the word typed, then everything of the
+    // account goes from the central and this PC signs out.
+    bool deleteOpen = false;
+    std::array<char, 129> deletePass{};
+    std::array<char, 16> deleteWord{};
+    std::atomic<bool> deleteBusy{false};
+    std::string deleteProblem;  // under deleteLock
+    std::mutex deleteLock;
+    std::thread deleteThread;
+    bool deleteDone = false;
     std::atomic<bool> accountBusy{false};
     std::mutex accountLock;
     AccountAnswer accountAnswer;
@@ -6513,6 +6763,7 @@ struct Client {
         if (chatThread.joinable()) chatThread.join();
         if (actionThread.joinable()) actionThread.join();
         if (accountThread.joinable()) accountThread.join();
+        if (deleteThread.joinable()) deleteThread.join();
         // The friends see this Ranga closed at once, not five minutes later.
         if (profileLoaded && profileSyncedAt != 0 && !profile.session.empty()) {
             PlayerCard card = profile.Card("", "");
@@ -9374,6 +9625,99 @@ struct Client {
         ImGui::PopStyleColor(4);
         ImGui::PopStyleVar();
     }
+    void DeleteAccountWindow(float scale) {
+        if (!deleteOpen) return;
+        if (!ImGui::IsPopupOpen("##deleteAccount")) ImGui::OpenPopup("##deleteAccount");
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(std::min(520 * scale, viewport->WorkSize.x - 40 * scale), 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26 * scale, 22 * scale));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, Color(kSelected));
+        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Color(kSelected));
+        ImGui::PushStyleColor(ImGuiCol_Button, Color(kSelected));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Color(0x34353c));
+        if (ImGui::BeginPopupModal("##deleteAccount", nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::PushFont(semibold, 22);
+            ImGui::TextUnformatted(deleteDone ? "Conta apagada" : "Apagar minha conta");
+            ImGui::PopFont();
+            ImGui::Dummy(ImVec2(0, 4 * scale));
+            ImGui::PushTextWrapPos(0);
+            if (deleteDone) {
+                ImGui::TextUnformatted("Tudo da sua conta saiu do servidor do Ranga. Os seus jogos, saves e configurações neste PC continuam aqui.");
+                ImGui::PopTextWrapPos();
+                ImGui::Dummy(ImVec2(0, 8 * scale));
+                if (ImGui::Button("Fechar", ImVec2(120 * scale, 36 * scale)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                    deleteOpen = false;
+                    ImGui::CloseCurrentPopup();
+                }
+            } else {
+                ImGui::TextUnformatted("Isso apaga de vez, no servidor do Ranga: a conta, os amigos, as conversas, as fotos, os grupos que você criou, "
+                                       "os saves na nuvem e o cache de efeitos. Não tem como desfazer.");
+                ImGui::TextDisabled("Os jogos, saves e configurações deste PC não são apagados.");
+                ImGui::PopTextWrapPos();
+                ImGui::Dummy(ImVec2(0, 6 * scale));
+                ImGui::TextDisabled("Sua senha");
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputText("##deletePass", deletePass.data(), deletePass.size(), ImGuiInputTextFlags_Password);
+                ImGui::TextDisabled("Digite APAGAR para confirmar");
+                ImGui::SetNextItemWidth(-1);
+                ImGui::InputText("##deleteWord", deleteWord.data(), deleteWord.size(), ImGuiInputTextFlags_CharsUppercase);
+                {
+                    std::lock_guard guard(deleteLock);
+                    if (!deleteProblem.empty()) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, Color(kAmber));
+                        ImGui::TextWrapped("%s", deleteProblem.c_str());
+                        ImGui::PopStyleColor();
+                    }
+                }
+                ImGui::Dummy(ImVec2(0, 8 * scale));
+                const bool ready = std::string(deleteWord.data()) == "APAGAR" && deletePass[0] != '\0';
+                ImGui::BeginDisabled(deleteBusy || !ready);
+                ImGui::PushStyleColor(ImGuiCol_Button, Color(kAccent));
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Color(kAccentHover));
+                if (ImGui::Button(deleteBusy ? "Apagando..." : "Apagar de vez", ImVec2(200 * scale, 36 * scale))) {
+                    if (deleteThread.joinable()) deleteThread.join();
+                    deleteBusy = true;
+                    deleteThread = std::thread([this, root = library.Root(), session = profile.session, password = std::string(deletePass.data())] {
+                        const HttpResult got = CentralCall(root, "POST", "/conta/apagar", "senha\t" + password + "\n", session, 20000);
+                        std::lock_guard guard(deleteLock);
+                        if (got.status == 200) deleteProblem = "ok";
+                        else if (got.status == 403) deleteProblem = "A senha não confere.";
+                        else if (got.status == 401) deleteProblem = "A sessão acabou: entre na conta de novo e tente outra vez.";
+                        else if (got.status == 404) deleteProblem = "O servidor do Ranga ainda não sabe apagar contas. Tente depois da próxima atualização dele.";
+                        else if (got.status == 0) deleteProblem = "O servidor do Ranga não respondeu. Confira a internet.";
+                        else deleteProblem = "O servidor do Ranga respondeu com erro " + std::to_string(got.status) + ".";
+                        deleteBusy = false;
+                    });
+                }
+                ImGui::PopStyleColor(2);
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                if (ImGui::Button("Cancelar", ImVec2(120 * scale, 36 * scale)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+                    deleteOpen = false;
+                    deletePass.fill('\0');
+                    ImGui::CloseCurrentPopup();
+                }
+                // Gone on the central: this PC lets go of the account too (the session no longer exists there).
+                bool gone = false;
+                {
+                    std::lock_guard guard(deleteLock);
+                    if (deleteProblem == "ok") gone = true, deleteProblem.clear();
+                }
+                if (gone && !deleteBusy) {
+                    profile.ClearAccount();
+                    ResetSocial();
+                    deletePass.fill('\0');
+                    deleteWord.fill('\0');
+                    deleteDone = true;
+                }
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar();
+    }
+
     void ProfileEditor(float scale) {
         if (!profileEdit) return;
         if (!ImGui::IsPopupOpen("##profileEdit")) ImGui::OpenPopup("##profileEdit");
@@ -9445,6 +9789,21 @@ struct Client {
                     profileEdit = false;
                     ImGui::CloseCurrentPopup();
                 }
+                ImGui::SameLine();
+                ImGui::PushStyleColor(ImGuiCol_Text, Color(kRed));
+                if (ImGui::Button("Apagar minha conta")) {
+                    deleteOpen = true;
+                    deleteDone = false;
+                    deletePass.fill('\0');
+                    deleteWord.fill('\0');
+                    {
+                        std::lock_guard guard(deleteLock);
+                        deleteProblem.clear();
+                    }
+                    profileEdit = false;
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::PopStyleColor();
             }
             ImGui::TextDisabled("Frase");
             ImGui::SetNextItemWidth(-1);
@@ -9796,6 +10155,7 @@ struct Client {
         NoticeWindow(scale);
         ProfileEditor(scale);
         AccountWindow(scale);
+        DeleteAccountWindow(scale);
         ImGui::End();
         ImGui::PopStyleVar();
         FriendsPanel(scale);
@@ -9918,7 +10278,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // used to end there, saying nothing, and nothing was published). It reads the installed files, which an open
     // Ranga does not lock.
     const bool publishing = commandLine != nullptr && (wcsstr(commandLine, L"--publicar") != nullptr || wcsstr(commandLine, L"--assinar-catalogo") != nullptr ||
-                                                       wcsstr(commandLine, L"--cifrar-chave") != nullptr);
+                                                       wcsstr(commandLine, L"--cifrar-chave") != nullptr || wcsstr(commandLine, L"--testar-consoles") != nullptr);
     if (single != nullptr && GetLastError() == ERROR_ALREADY_EXISTS && _wgetenv(L"RANGA_CLIENT_TEST_INPUT") == nullptr && !publishing) {
         if (HWND existing = FindWindowW(kWindowClass, nullptr)) {
             ShowWindow(existing, SW_RESTORE);
@@ -9996,6 +10356,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
                                            : error.c_str(),
                     kAppName, MB_OK | (error.empty() ? MB_ICONINFORMATION : MB_ICONWARNING));
         return error.empty() ? 0 : 1;
+    }
+    // RangaEmu.exe --testar-consoles: every console's first game opens, plays a few seconds and closes (ConsoleTest.hpp);
+    // the report goes to salas\teste-consoles.log. --publicar runs it first and stops on a failure (--sem-teste skips it).
+    const bool testOnly = commandLine != nullptr && wcsstr(commandLine, L"--testar-consoles") != nullptr;
+    if (testOnly || (commandLine != nullptr && wcsstr(commandLine, L"--publicar") != nullptr && wcsstr(commandLine, L"--sem-teste") == nullptr)) {
+        const ConsoleTestResult tested = TestConsoles(root);
+        MakeFolders(root + L"\\salas");
+        if (FILE* file = _wfopen((root + L"\\salas\\teste-consoles.log").c_str(), L"wb")) {
+            const std::string text = Utf8(tested.report);
+            std::fwrite(text.data(), 1, text.size(), file);
+            std::fclose(file);
+        }
+        if (testOnly) return tested.failed == 0 ? 0 : 1;
+        if (tested.failed > 0) {
+            WriteTextLine(root + L"\\salas\\publicar.log", L"não publicada: " + std::to_wstring(tested.failed) + L" console(s) falharam no teste (salas\\teste-consoles.log). Para publicar mesmo assim: --sem-teste");
+            return 1;
+        }
     }
     // RangaEmu.exe --publicar "o que mudou": publishes this PC's Ranga for the friends without opening the window;
     // the result goes to salas\publicar.log.

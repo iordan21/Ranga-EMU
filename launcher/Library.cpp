@@ -467,12 +467,22 @@ int Library::ScanGamesFolders(const std::wstring& only) {
     Load();
     ExtractArts(arts);
     for (const auto& game : games) {
-        if (game.system != L"SWITCH" || extras.empty()) continue;
+        if (game.system != L"SWITCH") continue;
         const SwitchContent base = DetectSwitchContent(game.folder);
         if (base.kind != SwitchKind::Game) continue;
-        std::string listed = ReadCoreOption(game, "eden_conteudo");
+        // An update or DLC whose file is gone (deleted, or replaced by a newer one) leaves the list: Eden would stop
+        // at a file that is not there.
+        const std::string before = ReadCoreOption(game, "eden_conteudo");
+        std::string listed;
+        for (size_t start = 0; start < before.size();) {
+            size_t bar = before.find('|', start);
+            if (bar == std::string::npos) bar = before.size();
+            const std::string file = before.substr(start, bar - start);
+            start = bar + 1;
+            if (!file.empty() && Exists(Wide(file))) listed += (listed.empty() ? "" : "|") + file;
+        }
         const std::wstring have = L"|" + Lower(Wide(listed)) + L"|";
-        bool changed = false;
+        bool changed = listed != before;
         for (const auto& [file, content] : extras) {
             if (content.baseId != base.titleId || have.find(L"|" + Lower(file) + L"|") != std::wstring::npos) continue;
             listed += (listed.empty() ? "" : "|") + Utf8(file);
