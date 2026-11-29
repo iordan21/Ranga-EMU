@@ -2,7 +2,7 @@
 // the SHA-256 of the kit that works (C:\ps5\addons\dlss5 on 29/11/2026), and the video card it is meant for.
 //
 // Pieces and where they come from:
-//   ReShade 6.8.0 with add-ons ........ reshade.me (BSD-3), the setup opened with Windows' own tar
+//   ReShade 6.8.0 with add-ons ........ reshade.me (BSD-3), the zip at the end of its setup read in the process
 //   DLSS5-Feeder 1.17.0 ............... github.com/jlrouzies-fr/DLSS5-Feeder (its own releases page only: fakes exist)
 //   RenoDX DLSS 5 add-on 6.5.3 ........ github.com/RankFTW/rhi-repo (RenoDX, MIT; the build DLSS 5 Swapper uses)
 //   nvngx_dlss.dll 310.9.1 ............ github.com/NVIDIA/DLSS, NVIDIA's own
@@ -15,6 +15,7 @@
 #include "Dlss5.hpp"
 #include "Http.hpp"
 #include "Library.hpp"
+#include "Media.hpp"
 #include "Update.hpp"
 
 #include <dxgi.h>
@@ -35,7 +36,7 @@ namespace fs = std::filesystem;
 std::wstring LayerFolder(const std::wstring& root) { return Dlss5Folder(root) + L"\\camada"; }
 std::wstring GameFolder(const std::wstring& root) { return Dlss5Folder(root) + L"\\jogo"; }
 
-// Where a piece comes from: an archive opened with tar (path inside it), or a plain file.
+// Where a piece comes from: an archive (read with ZipEntry), or a plain file.
 struct Source {
     const char* url;
     const char* sha256;  // of what is downloaded
@@ -119,6 +120,46 @@ bool WriteWhole(const std::wstring& path, const std::string& bytes) {
     const bool ok = fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
     fclose(file);
     return ok;
+}
+
+// One file out of a zip held in memory, by its name there ('/' or '\' alike: the Feeder's zip uses '\'). Also a zip with
+// something before it (ReShade's setup is a program with its zip at the end): the offsets are moved by what comes first.
+// Stored or Deflate entries only, as these packages have.
+bool ZipEntry(const std::string& zip, const std::string& wanted, std::string& out) {
+    const auto u16 = [&](size_t at) { return at + 2 <= zip.size() ? static_cast<unsigned>(static_cast<unsigned char>(zip[at]) | static_cast<unsigned char>(zip[at + 1]) << 8) : 0u; };
+    const auto u32 = [&](size_t at) { return u16(at) | u16(at + 2) << 16; };
+    const auto same = [](std::string a, std::string b) {
+        for (auto& c : a) if (c == '\\') c = '/';
+        for (auto& c : b) if (c == '\\') c = '/';
+        return a == b;
+    };
+    if (zip.size() < 22) return false;
+    size_t end = std::string::npos;
+    for (size_t at = zip.size() - 22, stop = zip.size() > 65557 ? zip.size() - 65557 : 0;; --at) {
+        if (zip.compare(at, 4, "PK\x05\x06", 4) == 0) { end = at; break; }
+        if (at == stop) break;
+    }
+    if (end == std::string::npos) return false;
+    const size_t count = u16(end + 10), size = u32(end + 12), offset = u32(end + 16);
+    if (size > end) return false;
+    const size_t start = end - size, shift = start - offset;
+    for (size_t at = start, i = 0; i < count && at + 46 <= end && zip.compare(at, 4, "PK\x01\x02", 4) == 0; ++i) {
+        const unsigned method = u16(at + 10), nameLength = u16(at + 28), extra = u16(at + 30), comment = u16(at + 32);
+        const size_t packed = u32(at + 20), unpacked = u32(at + 24), local = u32(at + 42) + shift;
+        const std::string name = zip.substr(at + 46, nameLength);
+        at += 46 + nameLength + extra + comment;
+        if (!same(name, wanted)) continue;
+        if (local + 30 > zip.size() || zip.compare(local, 4, "PK\x03\x04", 4) != 0) return false;
+        const size_t data = local + 30 + u16(local + 26) + u16(local + 28);
+        if (data + packed > zip.size()) return false;
+        const std::string body = zip.substr(data, packed);
+        if (method == 0) {
+            out = body;
+            return out.size() == unpacked;
+        }
+        return method == 8 && InflateRaw(body, unpacked, out);
+    }
+    return false;
 }
 
 // Downloads url into path and checks it; empty on success, otherwise why not.
@@ -236,20 +277,16 @@ std::wstring DownloadDlss5(const std::wstring& root, const std::function<void(co
     fs::create_directories(work, error);
     const std::wstring folder = Dlss5Folder(root);
     std::wstring problem;
-    // Each archive once, opened with Windows' tar (it reads zips and ReShade's setup).
+    // Each archive once; its pieces are read out of it here in the process (ZipEntry), with no other program run: Ranga
+    // 1.8.8 ran Windows' tar hidden for this, and that with the rest made Defender's model call it Wacatac.B!ml.
     const Source* archives[] = {&kReShade, &kFeeder, &kRenoDx};
     const wchar_t* labels[] = {L"o ReShade", L"o DLSS5-Feeder", L"o add-on do RenoDX"};
+    std::string packages[3];
     for (size_t a = 0; a < 3 && problem.empty(); ++a) {
         step(L"Baixando " + std::wstring(labels[a]) + L"...");
-        const std::wstring box = work + L"\\" + std::to_wstring(a), file = box + L"\\pacote";
-        fs::create_directories(box, error);
+        const std::wstring file = work + L"\\pacote" + std::to_wstring(a);
         problem = Fetch(archives[a]->url, archives[a]->sha256, file);
-        if (!problem.empty()) break;
-        std::string out;
-        wchar_t system[MAX_PATH] = L"";
-        GetSystemDirectoryW(system, MAX_PATH);
-        if (RunHiddenCommand(L"\"" + std::wstring(system) + L"\\tar.exe\" -xf pacote", box, out) != 0)
-            problem = L"não deu para abrir " + std::wstring(labels[a]) + L" baixado";
+        if (problem.empty()) packages[a] = ReadBytes(file);
     }
     // Then every piece: out of its archive, or downloaded by itself; it goes in only with the checked SHA-256.
     for (size_t i = 0; i < std::size(kPieces) && problem.empty(); ++i) {
@@ -259,15 +296,14 @@ std::wstring DownloadDlss5(const std::wstring& root, const std::function<void(co
         if (piece.from != nullptr) {
             size_t a = 0;
             while (archives[a] != piece.from) ++a;
-            std::wstring inside = Wide(piece.inside);
-            for (auto& c : inside) if (c == L'/') c = L'\\';
-            const std::wstring source = work + L"\\" + std::to_wstring(a) + L"\\" + inside;
-            if (!Exists(source) || Sha256OfFile(source) != piece.sha256) {
+            const std::wstring inside = Wide(piece.inside);
+            std::string bytes;
+            if (!ZipEntry(packages[a], piece.inside, bytes) || !WriteWhole(target + L".novo", bytes) || Sha256OfFile(target + L".novo") != piece.sha256) {
+                DeleteFileW((target + L".novo").c_str());
                 problem = L"o pacote baixado não tem " + inside + L" como o conferido";
                 break;
             }
-            fs::create_directories(fs::path(target).parent_path(), error);
-            if (!CopyFileW(source.c_str(), target.c_str(), FALSE)) problem = L"não deu para copiar " + inside;
+            if (!MoveFileExW((target + L".novo").c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING)) problem = L"não deu para colocar " + inside;
         } else {
             step(L"Baixando " + fs::path(piece.target).filename().wstring() + L"...");
             problem = Fetch(piece.url, piece.sha256, target + L".novo");

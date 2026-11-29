@@ -278,6 +278,17 @@ std::string Deflate(const std::string& bytes) {
     return out;
 }
 
+bool InflateRaw(const std::string& packed, size_t size, std::string& out) {
+    if (size > 0x7fffffff || packed.size() > 0x7fffffff) return false;
+    out.assign(size, '\0');
+    if (size == 0) return true;
+    std::string room(size + 1, '\0');
+    const int got = stbi_zlib_decode_noheader_buffer(room.data(), static_cast<int>(room.size()), packed.data(), static_cast<int>(packed.size()));
+    if (got < 0 || static_cast<size_t>(got) != size) return false;
+    std::memcpy(out.data(), room.data(), size);
+    return true;
+}
+
 bool Inflate(const std::string& packed, size_t size, std::string& out) {
     if (size > 0x7fffffff || packed.size() > 0x7fffffff) return false;
     out.assign(size, '\0');

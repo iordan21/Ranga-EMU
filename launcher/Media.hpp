@@ -35,6 +35,8 @@ bool DecodeMedia(const std::string& bytes, Media& out);
 // zlib (stb's), for the saves in the cloud: Deflate packs; Inflate unpacks to exactly size bytes or fails.
 std::string Deflate(const std::string& bytes);
 bool Inflate(const std::string& packed, size_t size, std::string& out);
+// The same without zlib's header: a zip entry's Deflate data (Dlss5Baixar.cpp opens zips in the process).
+bool InflateRaw(const std::string& packed, size_t size, std::string& out);
 
 }
 
