@@ -116,6 +116,9 @@ struct Options {
 std::wstring WorkspaceFor(const std::wstring& root, const std::wstring& system, const std::wstring& title);
 // Makes the folder and every folder above it that is missing.
 void MakeFolders(const std::wstring& path);
+// A new Ranga's folders, made on every start but only where missing: jogos (each console's folder comes with the scan)
+// and bios\retroarch with the subfolders the cores read, each with a LEIA-ME.txt saying what goes where.
+void PrepareFolders(const std::wstring& root);
 
 Options LoadOptions(const Game& game);
 void SaveOptions(const Game& game, const Options& options);

@@ -34,6 +34,49 @@ void MakeFolders(const std::wstring& path) {
     std::filesystem::create_directories(std::filesystem::path(path), error);
 }
 
+void PrepareFolders(const std::wstring& root) {
+    // Only what is missing: nothing here is ever deleted or written over, so a LEIA-ME the player edited stays.
+    const auto note = [](const std::wstring& path, const char* text) {
+        if (std::filesystem::exists(std::filesystem::path(path))) return;
+        if (FILE* file = _wfopen(path.c_str(), L"wb")) {
+            std::fputs("\xEF\xBB\xBF", file);
+            std::fputs(text, file);
+            std::fclose(file);
+        }
+    };
+    MakeFolders(root + L"\\jogos");
+    note(root + L"\\jogos\\LEIA-ME.txt",
+         "Pasta de jogos do Ranga Emu\r\n"
+         "\r\n"
+         "Cada console tem a sua pasta aqui dentro (PlayStation 2, Nintendo Switch, ...). Coloque cada jogo na pasta do\r\n"
+         "console dele e abra o Ranga: ele acha o jogo sozinho e põe a capa.\r\n"
+         "\r\n"
+         "- PS3: a ISO ou a pasta do jogo (com PS3_GAME ou USRDIR dentro).\r\n"
+         "- Switch: o jogo (.nsp ou .xci); atualizações e DLC podem ficar na mesma pasta.\r\n"
+         "- Jogo em outro lugar do PC: use o botão \"Adicionar jogo\" no Ranga.\r\n"
+         "\r\n"
+         "BIOS, chaves e firmware não vão aqui: veja bios\\LEIA-ME.txt.\r\n");
+    for (const wchar_t* folder : {L"\\bios\\retroarch\\pcsx2\\bios", L"\\bios\\retroarch\\xemu", L"\\bios\\retroarch\\eden\\keys", L"\\bios\\retroarch\\Cemu"})
+        MakeFolders(root + folder);
+    note(root + L"\\bios\\LEIA-ME.txt",
+         "Pasta das BIOS, chaves e firmwares do Ranga Emu\r\n"
+         "\r\n"
+         "Tudo isto sai do SEU próprio console; o Ranga não baixa nem distribui nenhum. Os consoles que não estão\r\n"
+         "na lista não precisam de nada aqui. Se faltar algo, o Ranga diz o que e onde na tela do console.\r\n"
+         "\r\n"
+         "PS2 ............ a BIOS do seu PS2 (um arquivo de 4 MB) em bios\\retroarch\\pcsx2\\bios\\\r\n"
+         "PS3 ............ não vai aqui: na tela do PS3, botão \"Instalar firmware do PS3...\" com o PS3UPDAT.PUP\r\n"
+         "                 (grátis no site da Sony, atualização do sistema do PS3)\r\n"
+         "Switch ......... não vai aqui à mão: na tela do Switch, botões \"Escolher prod.keys...\" e\r\n"
+         "                 \"Instalar firmware do Switch...\" (o Ranga põe em bios\\retroarch\\eden\\)\r\n"
+         "Xbox ........... mcpx_1.0.bin, Complex_4627v1.03.bin e xbox_hdd.qcow2 em bios\\retroarch\\xemu\\\r\n"
+         "Wii U .......... só para jogos WUD/WUX: a keys.txt do seu Wii U em bios\\retroarch\\Cemu\\\r\n"
+         "Sega CD ........ bios_CD_U.bin, bios_CD_E.bin ou bios_CD_J.bin em bios\\retroarch\\\r\n"
+         "Saturn ......... mpr-17933.bin ou sega_101.bin em bios\\retroarch\\\r\n"
+         "Famicom Disk ... disksys.rom em bios\\retroarch\\\r\n"
+         "PS1 ............ não precisa: o Ranga tem uma BIOS própria de PS1\r\n");
+}
+
 namespace {
 
 constexpr const wchar_t* kSonsOfSparta = L"PPSA28997";

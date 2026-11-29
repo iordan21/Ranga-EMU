@@ -972,6 +972,7 @@ struct Client {
         if (checkThread.joinable()) checkThread.join();
         if (backupThread.joinable()) backupThread.join();
         if (setupThread.joinable()) setupThread.join();
+        if (dlss5Thread.joinable()) dlss5Thread.join();
         if (cloudThread.joinable()) cloudThread.join();
         if (packageThread.joinable()) packageThread.join();
         if (githubThread.joinable()) githubThread.join();
@@ -4137,6 +4138,137 @@ struct Client {
         return options.dlss5 || !External(game) || !EngineFor(game.system).native || !SoftwareConsole(game.system);
     }
 
+    // The video card (read once) and the DLSS 5 kit made by Ranga: the download of its pieces from their official places
+    // and the nvngx_dlssnr.dll, which only comes from this PC (a DLSS 5 Swapper here, or the player's own file).
+    GpuInfo gpu;
+    bool gpuRead = false;
+    std::thread dlss5Thread;
+    std::atomic<bool> dlss5Busy{false};
+    std::mutex dlss5Lock;
+    std::wstring dlss5Status; // under dlss5Lock
+    std::atomic<bool> dlss5Refresh{false}; // the download ended: the kit is looked at again on the drawing thread
+    // The one nvngx_dlssnr.dll Ranga takes without NVIDIA's signature holding (DLSS 5 Swapper's copy), said each time.
+    static constexpr const wchar_t* kChangedDlssnr = L"Atenção: essa cópia foi modificada depois que a NVIDIA assinou (não é a original e ninguém garante o que mudou). É a mesma que o DLSS 5 Swapper usa.";
+
+    const GpuInfo& Gpu() {
+        if (!gpuRead) gpu = DetectGpu(), gpuRead = true;
+        return gpu;
+    }
+
+    void StartDlss5Download() {
+        if (dlss5Busy) return;
+        if (dlss5Thread.joinable()) dlss5Thread.join();
+        dlss5Busy = true;
+        dlss5Thread = std::thread([this, root = library.Root()] {
+            const auto say = [this](const std::wstring& text) {
+                std::lock_guard guard(dlss5Lock);
+                dlss5Status = text;
+            };
+            std::wstring result = DownloadDlss5(root, say);
+            if (result.empty()) {
+                // The neural model: from a DLSS 5 Swapper or 1ClickDLSS5 on this PC, when there is one.
+                std::wstring nr;
+                bool changed = false;
+                if (!Exists(Dlss5Folder(root) + L"\\jogo\\nvngx_dlssnr.dll")) {
+                    if (const std::wstring found = FindDlssnr(); !found.empty()) nr = PlaceDlssnr(root, found, &changed);
+                }
+                result = !nr.empty() ? L"Baixado, mas o nvngx_dlssnr.dll não entrou: " + nr + L"."
+                         : !Exists(Dlss5Folder(root) + L"\\jogo\\nvngx_dlssnr.dll") ? L"Baixado. Falta só o nvngx_dlssnr.dll: use Escolher nvngx_dlssnr.dll."
+                         : changed ? L"DLSS 5 pronto, com o nvngx_dlssnr.dll do DLSS 5 Swapper deste PC. " + std::wstring(kChangedDlssnr)
+                                   : L"DLSS 5 pronto.";
+            } else {
+                result = L"Não deu: " + result + L".";
+            }
+            say(result);
+            dlss5Refresh = true;
+            dlss5Busy = false;
+        });
+    }
+
+    void PickDlssnr() {
+        const std::wstring chosen = PickPath(L"Escolha o nvngx_dlssnr.dll", L"Modelo neural do DLSS 5", L"nvngx_dlssnr.dll");
+        if (chosen.empty()) return;
+        bool changed = false;
+        const std::wstring problem = PlaceDlssnr(library.Root(), chosen, &changed);
+        {
+            std::lock_guard guard(dlss5Lock);
+            dlss5Status = !problem.empty() ? L"Não deu: " + problem + L"."
+                          : changed ? L"nvngx_dlssnr.dll colocado. " + std::wstring(kChangedDlssnr)
+                                    : L"nvngx_dlssnr.dll colocado (assinado pela NVIDIA).";
+        }
+        dlss5Kit = InspectDlss5(library.Root());
+    }
+
+    // The card, and what DLSS 5 needs from this PC: shared by the game page and the first start's window.
+    void Dlss5Tools() {
+        if (dlss5Refresh.exchange(false)) dlss5Kit = InspectDlss5(library.Root());
+        const GpuInfo& card = Gpu();
+        ImGui::PushTextWrapPos(0);
+        if (card.name.empty()) ImGui::TextDisabled("Placa de vídeo: não deu para ler.");
+        else ImGui::Text("Placa de vídeo: %s", Utf8(card.name).c_str());
+        if (card.rtxSeries >= 50) {
+            const bool hasNr = Exists(Dlss5Folder(library.Root()) + L"\\jogo\\nvngx_dlssnr.dll");
+            ImGui::BeginDisabled(dlss5Busy);
+            if (ImGui::Button(dlss5Kit.ready ? "Baixar o DLSS 5 de novo" : "Baixar o DLSS 5")) StartDlss5Download();
+            ImGui::SameLine();
+            if (ImGui::Button(hasNr ? "Trocar o nvngx_dlssnr.dll..." : "Escolher nvngx_dlssnr.dll...")) PickDlssnr();
+            ImGui::EndDisabled();
+            ImGui::TextDisabled("O Ranga baixa o ReShade, o DLSS5-Feeder, o add-on do RenoDX e o DLSS da NVIDIA das páginas oficiais, conferindo cada arquivo. "
+                                "O nvngx_dlssnr.dll (o modelo neural) a NVIDIA não publica nem deixa repassar: o Ranga pega o de um DLSS 5 Swapper instalado neste PC, "
+                                "ou você escolhe o seu. Só entra o assinado pela NVIDIA ou a cópia do DLSS 5 Swapper (modificada, com aviso).");
+        } else if (card.rtxSeries >= 20) {
+            ImGui::TextDisabled("O modelo neural do DLSS 5 da NVIDIA só roda em RTX 50; esta placa é RTX %d.", card.rtxSeries);
+        } else if (!card.name.empty()) {
+            ImGui::TextDisabled("O DLSS 5 é só de placa NVIDIA RTX 50; nesta placa ele não roda. O resto do Ranga funciona normal.");
+        }
+        if (dlss5Busy) ImGui::TextDisabled("Baixando...");
+        {
+            std::lock_guard guard(dlss5Lock);
+            if (!dlss5Status.empty()) ImGui::TextUnformatted(Utf8(dlss5Status).c_str());
+        }
+        ImGui::PopTextWrapPos();
+    }
+
+    // The first start: once, the card the games will run on and, on an RTX 50, DLSS 5 a click away.
+    bool gpuWelcomeOpen = false;
+    void GpuWelcome(float scale) {
+        static bool checked = false;
+        if (!checked) {
+            checked = true;
+            const std::wstring ini = library.Root() + L"\\engines.ini";
+            if (ReadIni(ini, L"Ranga", L"placa_vista", L"").empty()) {
+                gpuWelcomeOpen = true;
+                EnsureUnicodeIni(ini);
+                WritePrivateProfileStringW(L"Ranga", L"placa_vista", L"1", ini.c_str());
+                dlss5Kit = InspectDlss5(library.Root());
+            }
+        }
+        if (!gpuWelcomeOpen) return;
+        if (!ImGui::IsPopupOpen("Sua placa de vídeo")) ImGui::OpenPopup("Sua placa de vídeo");
+        ImGui::SetNextWindowSize(ImVec2(640 * scale, 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * scale, 20 * scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10 * scale, 10 * scale));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16 * scale, 9 * scale));
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, Color(kSurface));
+        ImGui::PushStyleColor(ImGuiCol_Button, Color(kSelected));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Color(kAccent));
+        const bool shown = ImGui::BeginPopupModal("Sua placa de vídeo", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings);
+        ImGui::PopStyleColor(3);
+        ImGui::PopStyleVar(3);
+        if (shown) {
+            Dlss5Tools();
+            if (Gpu().rtxSeries >= 50) ImGui::TextDisabled("Dá para fazer isso depois também, na página de um jogo (DLSS 5).");
+            ImGui::Dummy(ImVec2(0, 6 * scale));
+            ImGui::BeginDisabled(dlss5Busy);
+            if (ImGui::Button("Fechar", ImVec2(140 * scale, 36 * scale))) {
+                gpuWelcomeOpen = false;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndDisabled();
+            ImGui::EndPopup();
+        }
+    }
+
     void Dlss5Section(const Game& game) {
         // Its files go in and out when the game starts, so the switch only changes while the game is closed.
         const bool running = runner.Busy() && runner.TitleId() == game.titleId;
@@ -4166,8 +4298,9 @@ struct Client {
             ImGui::TextWrapped("Ainda não dá: %s", Utf8(dlss5Kit.problem).c_str());
             ImGui::PopStyleColor();
         }
+        Dlss5Tools();
         ImGui::PushTextWrapPos(0);
-        ImGui::TextDisabled("Como o DLSS 5 Swapper faz com emuladores: ReShade + DLSS5-Feeder + um add-on neural, com os arquivos que você colocar na pasta do DLSS 5. O Ranga não baixa nenhum deles. Só placa RTX 50, e pesa: o FPS pode cair perto da metade.");
+        ImGui::TextDisabled("Como o DLSS 5 Swapper faz com emuladores: ReShade + DLSS5-Feeder + um add-on neural. Só placa RTX 50, e pesa: o FPS pode cair perto da metade.");
         if (native && gameVideo.empty()) ImGui::TextDisabled("Abra o jogo uma vez: o Ranga anota se ele desenha com Vulkan, o único jeito que o DLSS 5 pega.");
         else if (External(game) && !native) ImGui::TextDisabled("Em outro emulador, só pega se ele estiver desenhando com Vulkan (escolha Vulkan nas configurações de vídeo dele).");
         ImGui::PopTextWrapPos();
@@ -9365,6 +9498,8 @@ struct Client {
     bool startChat = false; // RANGA_CLIENT_PAGE=chat (tests)
 
     void Frame(float scale) {
+        // RANGA_CLIENT_TEST_INPUT (tests) and the alpha skip the first start's card window.
+        if (!kRangaAlpha && _wgetenv(L"RANGA_CLIENT_TEST_INPUT") == nullptr) GpuWelcome(scale);
         if (startChat) {
             startChat = false;
             OpenProfile();
@@ -9876,7 +10011,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
                       L" arquivo(s) de configuração foram ajustados para ela; as versões antigas ficaram em backups\\mudou-de-pasta.");
     }
     step("RelocateRoot");
-    // Every console's folder of games exists from the first start, and what is in them is in the library.
+    // Every console's folder of games and the BIOS folders exist from the first start, with a LEIA-ME saying what goes
+    // where (a friend's new Ranga had no bios folder at all, 29/11/2026), and what is in them is in the library.
+    PrepareFolders(client.library.Root());
     client.library.ScanGamesFolders();
     step("ScanGamesFolders");
     RepairLinks(client.library.Root());

@@ -3,6 +3,7 @@
 
 #include "Common.hpp"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,25 @@ void CreateDlss5Folder(const std::wstring& root);
 std::wstring EnableDlss5(const std::wstring& root, const std::wstring& exeFolder, const std::wstring& workspace, const std::wstring& log);
 // Takes away what EnableDlss5 put beside the executable and clears the layer variables.
 void DisableDlss5(const std::wstring& exeFolder, const std::wstring& workspace);
+
+// The video card games run on (the one with the most video memory): its name, PCI vendor (0x10DE NVIDIA, 0x1002 AMD,
+// 0x8086 Intel) and, on an NVIDIA RTX, its series (20, 30, 40, 50; 0 otherwise). DLSS 5's neural model runs on RTX 50.
+struct GpuInfo {
+    std::wstring name;
+    unsigned vendor = 0;
+    int rtxSeries = 0;
+};
+GpuInfo DetectGpu();
+
+// Dlss5Baixar.cpp: downloads the kit's pieces from their official places, each checked against a fixed SHA-256, into
+// addons\dlss5; step says what it is doing. All but nvngx_dlssnr.dll, which no one may pass on. Empty on success.
+// It blocks: run it off the thread that draws.
+std::wstring DownloadDlss5(const std::wstring& root, const std::function<void(const std::wstring&)>& step);
+// A nvngx_dlssnr.dll already on this PC (DLSS 5 Swapper's or 1ClickDLSS5's) that PlaceDlssnr takes, or empty.
+std::wstring FindDlssnr();
+// Copies the player's nvngx_dlssnr.dll into the kit: one NVIDIA's signature holds for, or the one copy DLSS 5 Swapper
+// ships, which was changed after it was signed (changedCopy then says so, for a warning). Empty on success.
+std::wstring PlaceDlssnr(const std::wstring& root, const std::wstring& path, bool* changedCopy = nullptr);
 
 }
 

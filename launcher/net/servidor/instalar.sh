@@ -21,8 +21,11 @@ done
 [[ $EUID -eq 0 ]] || { echo "Rode com sudo." >&2; exit 1; }
 cd "$(dirname "$0")"
 
-RPCN_VERSAO=1.12.1
-RPCN_SHA256=73073d186f6a8597b7112e168712b578afcc1ed69906ffba948bb0743d4b2bb6
+# O RPCN fala a versão de protocolo do RPCS3 do núcleo do PS3 do Ranga (rpcs3-libretro, RPCS3 de 11/10/2026:
+# protocolo 32), não a mais nova: o 1.12.1 (protocolo 34) recusava todo mundo com "versão do protocolo" (27/11/2026).
+# Ao atualizar o RPCS3 do núcleo, suba este junto (1.11.0 = 33, 1.12.x = 34).
+RPCN_VERSAO=1.10.0
+RPCN_SHA256=8921e2bff9f7eca3b2699f92615e5218dd3a5e93b9af5c0cf18ac7e0ccf6b2f8
 if [[ $PS3 -eq 1 && "$(uname -m)" != x86_64 ]]; then
     echo "O RPCN pronto é só para x86-64 e esta máquina é $(uname -m): sigo sem o PS3." >&2
     PS3=0
@@ -154,6 +157,14 @@ if [[ $PS3 -eq 1 ]]; then
         fi
         # Uma cópia das contas antes de trocar a versão.
         [[ -d /var/lib/ranga-rpcn/db ]] && runuser -u ranga-rpcn -- /usr/local/sbin/ranga-copia-rpcn
+        # Voltando para uma versão mais velha, o banco migrado pela nova não abre nela: ele vai para o lado (não
+        # apaga) e a velha começa um banco novo; o núcleo do PS3 cria as contas de novo no primeiro login.
+        ANTES="$(cat /usr/local/lib/ranga-rpcn/versao 2>/dev/null || true)"
+        if [[ -n "$ANTES" && -d /var/lib/ranga-rpcn/db && "$(printf '%s\n%s\n' "$ANTES" "$RPCN_VERSAO" | sort -V | tail -1)" == "$ANTES" ]]; then
+            systemctl stop ranga-rpcn 2>/dev/null || true
+            mv /var/lib/ranga-rpcn/db "/var/lib/ranga-rpcn/db-$ANTES-$(date +%Y-%m-%d-%H%M%S)"
+            install -d -o ranga-rpcn -g ranga-rpcn -m 700 /var/lib/ranga-rpcn/db
+        fi
         install -d -m 755 /usr/local/lib/ranga-rpcn
         install -m 755 "$ONDE/rpcn" /usr/local/lib/ranga-rpcn/rpcn.novo
         mv -f /usr/local/lib/ranga-rpcn/rpcn.novo /usr/local/lib/ranga-rpcn/rpcn

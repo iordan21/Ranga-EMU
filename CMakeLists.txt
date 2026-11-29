@@ -67,7 +67,7 @@ add_subdirectory(core/relinker)
 if(WIN32)
     set(IMGUI_DIR ${CMAKE_SOURCE_DIR}/3rdparty/imgui)
     add_executable(RangaEmu WIN32
-        launcher/Client.cpp launcher/Common.cpp launcher/Covers.cpp launcher/Dlss5.cpp launcher/Library.cpp launcher/Runner.cpp launcher/Systems.cpp launcher/Embed.cpp launcher/Rooms.cpp launcher/ConsoleGraphics.cpp launcher/Update.cpp launcher/Http.cpp launcher/PlayerProfile.cpp launcher/Lobby.cpp launcher/Media.cpp launcher/Backup.cpp launcher/Cloud.cpp launcher/Store.cpp launcher/Idioma.cpp launcher/Install.cpp launcher/Diagnosis.cpp launcher/CrashReport.cpp launcher/ControleDb.cpp launcher/launcher.rc
+        launcher/Client.cpp launcher/Common.cpp launcher/Covers.cpp launcher/Dlss5.cpp launcher/Library.cpp launcher/Runner.cpp launcher/Systems.cpp launcher/Embed.cpp launcher/Rooms.cpp launcher/ConsoleGraphics.cpp launcher/Update.cpp launcher/Http.cpp launcher/PlayerProfile.cpp launcher/Lobby.cpp launcher/Media.cpp launcher/Backup.cpp launcher/Cloud.cpp launcher/Store.cpp launcher/Idioma.cpp launcher/Install.cpp launcher/Diagnosis.cpp launcher/CrashReport.cpp launcher/ControleDb.cpp launcher/Dlss5Baixar.cpp launcher/launcher.rc
         ${IMGUI_DIR}/imgui.cpp ${IMGUI_DIR}/imgui_draw.cpp ${IMGUI_DIR}/imgui_tables.cpp ${IMGUI_DIR}/imgui_widgets.cpp
         ${IMGUI_DIR}/backends/imgui_impl_win32.cpp ${IMGUI_DIR}/backends/imgui_impl_dx11.cpp ${IMGUI_DIR}/misc/freetype/imgui_freetype.cpp)
     # The translations (launcher/idiomas.txt) go into the .rc: a change to them rebuilds it.
@@ -77,7 +77,7 @@ if(WIN32)
     # IMGUI_ENABLE_FREETYPE: the fonts drawn by FreeType (3rdparty/freetype), which draws the emoji in their colors.
     target_compile_definitions(RangaEmu PRIVATE UNICODE _UNICODE IMGUI_USE_WCHAR32 IMGUI_ENABLE_FREETYPE)
     target_link_options(RangaEmu PRIVATE -municode -static)
-    target_link_libraries(RangaEmu PRIVATE SDL2-static freetype d3d11 d3dcompiler dxgi dwmapi ole32 shell32 shlwapi uuid gdi32 comctl32 winhttp bcrypt credui ws2_32 iphlpapi mfplat mfreadwrite mfuuid)
+    target_link_libraries(RangaEmu PRIVATE SDL2-static freetype wintrust crypt32 d3d11 d3dcompiler dxgi dwmapi ole32 shell32 shlwapi uuid gdi32 comctl32 winhttp bcrypt credui ws2_32 iphlpapi mfplat mfreadwrite mfuuid)
     # Ranga Alpha: Ranga with the consoles still being worked on and nothing else, for this PC only. Built by name
     # (--target RangaAlpha), never part of a normal build, and it has no network, updates or publishing.
     get_target_property(RANGA_SOURCES RangaEmu SOURCES)

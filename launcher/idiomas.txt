@@ -1241,10 +1241,10 @@ Not yet: %s
 Пока нельзя: %s
 Todavía no: %s
 
-Como o DLSS 5 Swapper faz com emuladores: ReShade + DLSS5-Feeder + um add-on neural, com os arquivos que você colocar na pasta do DLSS 5. O Ranga não baixa nenhum deles. Só placa RTX 50, e pesa: o FPS pode cair perto da metade.
-The way DLSS 5 Swapper does it with emulators: ReShade + DLSS5-Feeder + a neural add-on, with the files you put in the DLSS 5 folder. Ranga doesn't download any of them. RTX 50 cards only, and it's heavy: FPS can drop by about half.
-Так же, как DLSS 5 Swapper делает с эмуляторами: ReShade + DLSS5-Feeder + нейронный аддон, с файлами, которые вы положите в папку DLSS 5. Ranga ничего из этого не скачивает. Только видеокарты RTX 50, и это тяжело: FPS может упасть почти вдвое.
-Como hace DLSS 5 Swapper con emuladores: ReShade + DLSS5-Feeder + un add-on neural, con los archivos que pongas en la carpeta de DLSS 5. Ranga no descarga ninguno. Solo tarjetas RTX 50, y exige mucho: los FPS pueden caer cerca de la mitad.
+Como o DLSS 5 Swapper faz com emuladores: ReShade + DLSS5-Feeder + um add-on neural. Só placa RTX 50, e pesa: o FPS pode cair perto da metade.
+Like DLSS 5 Swapper does with emulators: ReShade + DLSS5-Feeder + a neural add-on. RTX 50 cards only, and it is heavy: FPS can drop to about half.
+Как DLSS 5 Swapper делает с эмуляторами: ReShade + DLSS5-Feeder + нейронное дополнение. Только видеокарты RTX 50, и это тяжело: FPS может упасть почти вдвое.
+Como hace DLSS 5 Swapper con los emuladores: ReShade + DLSS5-Feeder + un complemento neural. Solo tarjetas RTX 50, y pesa: los FPS pueden caer cerca de la mitad.
 
 Abra o jogo uma vez: o Ranga anota se ele desenha com Vulkan, o único jeito que o DLSS 5 pega.
 Open the game once: Ranga notes whether it draws with Vulkan, the only way DLSS 5 works.
@@ -6340,3 +6340,53 @@ Escolha a pasta do firmware do seu Switch
 Choose your Switch's firmware folder
 Выберите папку с прошивкой вашего Switch
 Elige la carpeta del firmware de tu Switch
+
+Sua placa de vídeo
+Your video card
+Ваша видеокарта
+Tu tarjeta de video
+
+Baixar o DLSS 5
+Download DLSS 5
+Скачать DLSS 5
+Descargar DLSS 5
+
+Baixar o DLSS 5 de novo
+Download DLSS 5 again
+Скачать DLSS 5 снова
+Descargar DLSS 5 de nuevo
+
+Escolher nvngx_dlssnr.dll...
+Choose nvngx_dlssnr.dll...
+Выбрать nvngx_dlssnr.dll...
+Elegir nvngx_dlssnr.dll...
+
+Trocar o nvngx_dlssnr.dll...
+Replace nvngx_dlssnr.dll...
+Заменить nvngx_dlssnr.dll...
+Cambiar nvngx_dlssnr.dll...
+
+Escolha o nvngx_dlssnr.dll
+Choose nvngx_dlssnr.dll
+Выберите nvngx_dlssnr.dll
+Elige nvngx_dlssnr.dll
+
+Placa de vídeo: não deu para ler.
+Video card: could not be read.
+Видеокарта: не удалось определить.
+Tarjeta de video: no se pudo leer.
+
+O DLSS 5 é só de placa NVIDIA RTX 50; nesta placa ele não roda. O resto do Ranga funciona normal.
+DLSS 5 is for NVIDIA RTX 50 cards only; it does not run on this card. The rest of Ranga works as usual.
+DLSS 5 работает только на NVIDIA RTX 50; на этой видеокарте он не запустится. Остальной Ranga работает как обычно.
+DLSS 5 es solo para tarjetas NVIDIA RTX 50; en esta tarjeta no funciona. El resto de Ranga funciona normal.
+
+Dá para fazer isso depois também, na página de um jogo (DLSS 5).
+You can also do this later, on a game's page (DLSS 5).
+Это можно сделать и позже, на странице игры (DLSS 5).
+También puedes hacerlo después, en la página de un juego (DLSS 5).
+
+O Ranga baixa o ReShade, o DLSS5-Feeder, o add-on do RenoDX e o DLSS da NVIDIA das páginas oficiais, conferindo cada arquivo. O nvngx_dlssnr.dll (o modelo neural) a NVIDIA não publica nem deixa repassar: o Ranga pega o de um DLSS 5 Swapper instalado neste PC, ou você escolhe o seu. Só entra o assinado pela NVIDIA ou a cópia do DLSS 5 Swapper (modificada, com aviso).
+Ranga downloads ReShade, DLSS5-Feeder, the RenoDX add-on and NVIDIA's DLSS from their official pages, checking every file. NVIDIA neither publishes nvngx_dlssnr.dll (the neural model) nor allows passing it on: Ranga takes the one from a DLSS 5 Swapper installed on this PC, or you choose yours. Only one signed by NVIDIA or DLSS 5 Swapper's copy (modified, with a warning) goes in.
+Ranga скачивает ReShade, DLSS5-Feeder, дополнение RenoDX и DLSS от NVIDIA с официальных страниц, проверяя каждый файл. nvngx_dlssnr.dll (нейронную модель) NVIDIA не публикует и не разрешает распространять: Ranga берёт его из установленного на этом ПК DLSS 5 Swapper, или вы выбираете свой. Принимается только подписанный NVIDIA файл или копия из DLSS 5 Swapper (изменённая, с предупреждением).
+Ranga descarga ReShade, DLSS5-Feeder, el complemento de RenoDX y el DLSS de NVIDIA de sus páginas oficiales, comprobando cada archivo. NVIDIA no publica ni permite repartir nvngx_dlssnr.dll (el modelo neural): Ranga toma el de un DLSS 5 Swapper instalado en este PC, o eliges el tuyo. Solo entra el firmado por NVIDIA o la copia de DLSS 5 Swapper (modificada, con aviso).
