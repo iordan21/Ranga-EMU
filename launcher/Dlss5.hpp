@@ -46,8 +46,8 @@ GpuInfo DetectGpu();
 std::wstring DownloadDlss5(const std::wstring& root, const std::function<void(const std::wstring&)>& step);
 // A nvngx_dlssnr.dll already on this PC (DLSS 5 Swapper's or 1ClickDLSS5's) that PlaceDlssnr takes, or empty.
 std::wstring FindDlssnr();
-// Copies the player's nvngx_dlssnr.dll into the kit: one NVIDIA's signature holds for, or the one copy DLSS 5 Swapper
-// ships, which was changed after it was signed (changedCopy then says so, for a warning). Empty on success.
+// Copies the player's nvngx_dlssnr.dll into the kit: any copy that is a 64-bit DLL, by the owner's choice; changedCopy
+// says when NVIDIA's signature does not hold for it (a modified copy, as DLSS 5 Swapper's), for a warning. Empty on success.
 std::wstring PlaceDlssnr(const std::wstring& root, const std::wstring& path, bool* changedCopy = nullptr);
 
 }

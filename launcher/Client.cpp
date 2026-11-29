@@ -4147,8 +4147,8 @@ struct Client {
     std::mutex dlss5Lock;
     std::wstring dlss5Status; // under dlss5Lock
     std::atomic<bool> dlss5Refresh{false}; // the download ended: the kit is looked at again on the drawing thread
-    // The one nvngx_dlssnr.dll Ranga takes without NVIDIA's signature holding (DLSS 5 Swapper's copy), said each time.
-    static constexpr const wchar_t* kChangedDlssnr = L"Atenção: essa cópia foi modificada depois que a NVIDIA assinou (não é a original e ninguém garante o que mudou). É a mesma que o DLSS 5 Swapper usa.";
+    // Said each time a nvngx_dlssnr.dll goes in without NVIDIA's signature holding (any copy is taken; the Swapper's is one).
+    static constexpr const wchar_t* kChangedDlssnr = L"Atenção: esse arquivo não tem a assinatura da NVIDIA válida (é uma cópia modificada, como a do DLSS 5 Swapper). Ninguém garante o que mudou nele: use só se confiar de onde veio.";
 
     const GpuInfo& Gpu() {
         if (!gpuRead) gpu = DetectGpu(), gpuRead = true;
@@ -4174,7 +4174,7 @@ struct Client {
                 }
                 result = !nr.empty() ? L"Baixado, mas o nvngx_dlssnr.dll não entrou: " + nr + L"."
                          : !Exists(Dlss5Folder(root) + L"\\jogo\\nvngx_dlssnr.dll") ? L"Baixado. Falta só o nvngx_dlssnr.dll: use Escolher nvngx_dlssnr.dll."
-                         : changed ? L"DLSS 5 pronto, com o nvngx_dlssnr.dll do DLSS 5 Swapper deste PC. " + std::wstring(kChangedDlssnr)
+                         : changed ? L"DLSS 5 pronto, com o nvngx_dlssnr.dll achado neste PC. " + std::wstring(kChangedDlssnr)
                                    : L"DLSS 5 pronto.";
             } else {
                 result = L"Não deu: " + result + L".";
@@ -4215,7 +4215,7 @@ struct Client {
             ImGui::EndDisabled();
             ImGui::TextDisabled("O Ranga baixa o ReShade, o DLSS5-Feeder, o add-on do RenoDX e o DLSS da NVIDIA das páginas oficiais, conferindo cada arquivo. "
                                 "O nvngx_dlssnr.dll (o modelo neural) a NVIDIA não publica nem deixa repassar: o Ranga pega o de um DLSS 5 Swapper instalado neste PC, "
-                                "ou você escolhe o seu. Só entra o assinado pela NVIDIA ou a cópia do DLSS 5 Swapper (modificada, com aviso).");
+                                "ou você escolhe o seu. Se ele não tiver a assinatura da NVIDIA válida, entra com um aviso.");
         } else if (card.rtxSeries >= 20) {
             ImGui::TextDisabled("O modelo neural do DLSS 5 da NVIDIA só roda em RTX 50; esta placa é RTX %d.", card.rtxSeries);
         } else if (!card.name.empty()) {

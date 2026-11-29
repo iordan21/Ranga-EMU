@@ -9,10 +9,9 @@
 //   vort_Shaders, reshade-shaders ..... their GitHub repos (MIT / BSD), at a fixed commit
 //   nvngx_dlssnr.dll .................. NOT downloaded: NVIDIA publishes it nowhere and does not allow passing it on. It is
 //                                       taken from a DLSS 5 Swapper or 1ClickDLSS5 already on this PC, or the player
-//                                       picks it. It goes in when NVIDIA's signature holds, or when it is the one copy
-//                                       DLSS 5 Swapper ships (kKnownDlssnr): that copy was changed after NVIDIA signed it
-//                                       (its signature reads HashMismatch, 29/11/2026), so it is let in by its SHA-256
-//                                       alone, with a warning, by the owner's choice; any other changed file stays out.
+//                                       picks it. Any copy goes in, by the owner's choice (29/11/2026), as long as it is
+//                                       a 64-bit DLL; one NVIDIA's signature does not hold for gets a warning (the copy
+//                                       DLSS 5 Swapper ships was changed after NVIDIA signed it: HashMismatch).
 #include "Dlss5.hpp"
 #include "Http.hpp"
 #include "Library.hpp"
@@ -135,8 +134,16 @@ std::wstring Fetch(const char* url, const char* sha256, const std::wstring& path
     return L"";
 }
 
-// The nvngx_dlssnr.dll 310.8 DLSS 5 Swapper and 1ClickDLSS5 ship: changed after NVIDIA signed it.
-constexpr const char* kKnownDlssnr = "8270b350cd82de5ce89806872cdd6b6a9249b80836b91bbeb3573470744cc206";
+// A 64-bit Windows DLL: the "MZ" header, then "PE" and a machine of x64 (0x8664) with the DLL flag.
+bool IsDll64(const std::wstring& path) {
+    const std::string head = ReadBytes(path).substr(0, 4096);
+    if (head.size() < 0x40 || head[0] != 'M' || head[1] != 'Z') return false;
+    const unsigned pe = static_cast<unsigned char>(head[0x3c]) | static_cast<unsigned char>(head[0x3d]) << 8;
+    if (pe + 24 > head.size() || head.compare(pe, 4, std::string("PE\0\0", 4)) != 0) return false;
+    const unsigned machine = static_cast<unsigned char>(head[pe + 4]) | static_cast<unsigned char>(head[pe + 5]) << 8;
+    const unsigned flags = static_cast<unsigned char>(head[pe + 22]) | static_cast<unsigned char>(head[pe + 23]) << 8;
+    return machine == 0x8664 && (flags & 0x2000) != 0;
+}
 
 bool SignedByNvidia(const std::wstring& path) {
     WINTRUST_FILE_INFO file{sizeof(file)};
@@ -286,7 +293,7 @@ std::wstring FindDlssnr() {
     for (fs::directory_iterator it(std::wstring(local) + L"\\1ClickDLSS5", error), end; !error && it != end; it.increment(error))
         if (it->is_directory(error)) places.push_back((it->path() / L"streamline" / L"nvngx_dlssnr.dll").wstring());
     for (const auto& place : places) {
-        if (Exists(place) && (SignedByNvidia(place) || Sha256OfFile(place) == kKnownDlssnr)) return place;
+        if (Exists(place) && IsDll64(place)) return place;
     }
     return L"";
 }
@@ -295,11 +302,8 @@ std::wstring PlaceDlssnr(const std::wstring& root, const std::wstring& path, boo
     if (changedCopy != nullptr) *changedCopy = false;
     if (!Exists(path)) return L"o arquivo não existe mais";
     if (Lower(fs::path(path).filename().wstring()) != L"nvngx_dlssnr.dll") return L"o arquivo tem que ser o nvngx_dlssnr.dll";
-    if (!SignedByNvidia(path)) {
-        if (Sha256OfFile(path) != kKnownDlssnr)
-            return L"esse nvngx_dlssnr.dll não tem a assinatura da NVIDIA válida e não é a cópia conhecida do DLSS 5 Swapper (pode ter sido mexido); não foi usado";
-        if (changedCopy != nullptr) *changedCopy = true;
-    }
+    if (!IsDll64(path)) return L"esse arquivo não é uma DLL de 64 bits (não é o nvngx_dlssnr.dll de verdade); não foi usado";
+    if (changedCopy != nullptr) *changedCopy = !SignedByNvidia(path);
     CreateDlss5Folder(root);
     const std::wstring target = GameFolder(root) + L"\\nvngx_dlssnr.dll";
     if (Lower(path) == Lower(target)) return L"";
