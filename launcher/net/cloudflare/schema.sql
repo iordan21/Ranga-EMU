@@ -164,6 +164,28 @@ CREATE TABLE IF NOT EXISTS nuvem_partes (
   PRIMARY KEY (conta, hash, indice)
 );
 
+-- O cache de shaders do PS3: um pacote por conta e por jogo (o serial), que a conta e os amigos dela baixam para pular
+-- os trancos da primeira vez que cada efeito aparece; e os pedaços dele (comprimido, em base64).
+CREATE TABLE IF NOT EXISTS cache_pacotes (
+  conta TEXT NOT NULL,
+  jogo TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  tamanho INTEGER NOT NULL,
+  bruto INTEGER NOT NULL,
+  partes INTEGER NOT NULL,
+  quando INTEGER NOT NULL,
+  PRIMARY KEY (conta, jogo)
+);
+CREATE INDEX IF NOT EXISTS cache_pacotes_jogo ON cache_pacotes (jogo);
+CREATE TABLE IF NOT EXISTS cache_partes (
+  conta TEXT NOT NULL,
+  hash TEXT NOT NULL,
+  indice INTEGER NOT NULL,
+  dados TEXT NOT NULL,
+  quando INTEGER NOT NULL,
+  PRIMARY KEY (conta, hash, indice)
+);
+
 -- O que o dono escolhe para todos: 'salas' é o servidor das salas e os endereços de reserva (POST /dono/salas).
 CREATE TABLE IF NOT EXISTS ajustes (
   chave TEXT PRIMARY KEY,

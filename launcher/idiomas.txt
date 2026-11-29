@@ -6465,3 +6465,83 @@ Recomendado: as chaves e o firmware tirados juntos do mesmo Switch (a mesma vers
 Recommended: the keys and the firmware dumped together from the same Switch (the same version).
 Рекомендуется: ключи и прошивка, снятые вместе с одного и того же Switch (одной версии).
 Recomendado: las claves y el firmware sacados juntos de la misma Switch (la misma versión).
+
+Resolução interna
+Internal resolution
+Внутреннее разрешение
+Resolución interna
+
+Automático (segue a Qualidade)
+Automatic (follows Quality)
+Автоматически (по Качеству)
+Automático (sigue la Calidad)
+
+720p (original do PS3)
+720p (PS3 original)
+720p (как на PS3)
+720p (original de PS3)
+
+Mais alta deixa a imagem nítida e pesa mais na placa de vídeo. Automático: 720p no Fraco, 1080p no Bom, 1440p no Ótimo. Vale ao reabrir.
+Higher makes the picture sharp and weighs more on the video card. Automatic: 720p on Low, 1080p on Good, 1440p on Great. Takes effect on reopening.
+Выше — чётче картинка и больше нагрузка на видеокарту. Автоматически: 720p на Слабом, 1080p на Хорошем, 1440p на Отличном. Применяется при повторном запуске.
+Más alta deja la imagen nítida y pesa más en la tarjeta de video. Automático: 720p en Bajo, 1080p en Bueno, 1440p en Óptimo. Se aplica al reabrir.
+
+Filtro anisotrópico
+Anisotropic filter
+Анизотропная фильтрация
+Filtro anisotrópico
+
+Deixa nítidas as texturas do chão e das paredes vistas de longe; quase não pesa. Vale ao reabrir.
+Keeps floor and wall textures sharp from afar; it costs almost nothing. Takes effect on reopening.
+Делает чёткими текстуры пола и стен вдали; почти не нагружает. Применяется при повторном запуске.
+Deja nítidas las texturas del suelo y las paredes vistas de lejos; casi no pesa. Se aplica al reabrir.
+
+Ajuste à tela
+Fit to screen
+Подгонка под экран
+Ajuste a la pantalla
+
+Automático (FSR)
+Automatic (FSR)
+Автоматически (FSR)
+Automático (FSR)
+
+FSR (nítido)
+FSR (sharp)
+FSR (чётко)
+FSR (nítido)
+
+Pixels (sem filtro)
+Pixels (no filter)
+Пиксели (без фильтра)
+Píxeles (sin filtro)
+
+Como a imagem é esticada até o tamanho da tela. Vale ao reabrir.
+How the picture is stretched to the screen size. Takes effect on reopening.
+Как изображение растягивается до размера экрана. Применяется при повторном запуске.
+Cómo se estira la imagen hasta el tamaño de la pantalla. Se aplica al reabrir.
+
+Cache de efeitos
+Effects cache
+Кэш эффектов
+Caché de efectos
+
+compartilhado com os amigos
+shared with friends
+общий с друзьями
+compartido con los amigos
+
+só neste PC
+this PC only
+только на этом ПК
+solo en este PC
+
+Os efeitos que o PS3 compila na primeira vez (os trancos do começo) vão para os seus amigos, e os deles vêm para você antes de abrir o jogo. Só os efeitos do jogo, nada seu; precisa estar na sua conta do Ranga.
+The effects the PS3 compiles the first time (the early stutters) go to your friends, and theirs come to you before the game opens. Only the game's effects, nothing of yours; you must be signed in to your Ranga account.
+Эффекты, которые PS3 компилирует в первый раз (рывки в начале), уходят вашим друзьям, а их эффекты приходят к вам до запуска игры. Только эффекты игры, ничего вашего; нужно войти в учётную запись Ranga.
+Los efectos que el PS3 compila la primera vez (los tirones del comienzo) van a tus amigos, y los de ellos llegan a ti antes de abrir el juego. Solo los efectos del juego, nada tuyo; necesitas estar en tu cuenta de Ranga.
+
+Juntando o cache de efeitos dos amigos...
+Merging the friends' effects cache...
+Объединение кэша эффектов друзей...
+Juntando el caché de efectos de los amigos...

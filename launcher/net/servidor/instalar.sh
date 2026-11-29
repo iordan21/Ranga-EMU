@@ -21,11 +21,12 @@ done
 [[ $EUID -eq 0 ]] || { echo "Rode com sudo." >&2; exit 1; }
 cd "$(dirname "$0")"
 
-# O RPCN fala a versão de protocolo do RPCS3 do núcleo do PS3 do Ranga (rpcs3-libretro, RPCS3 de 11/10/2026:
-# protocolo 32), não a mais nova: o 1.12.1 (protocolo 34) recusava todo mundo com "versão do protocolo" (27/11/2026).
-# Ao atualizar o RPCS3 do núcleo, suba este junto (1.11.0 = 33, 1.12.x = 34).
-RPCN_VERSAO=1.10.0
-RPCN_SHA256=8921e2bff9f7eca3b2699f92615e5218dd3a5e93b9af5c0cf18ac7e0ccf6b2f8
+# O RPCN fala a versão de protocolo do RPCS3 do núcleo do PS3 do Ranga (rpcs3-libretro), não a que for mais nova: com
+# versões diferentes todos levam "versão do protocolo". RPCS3 de 29/11/2026 = protocolo 34 = RPCN 1.12.x (antes, de
+# 27/11 a 29/11, o núcleo era de 11/10, protocolo 32, e o servidor ficou no 1.10.0). Ao atualizar o RPCS3 do núcleo,
+# confira RPCN_PROTOCOL_VERSION em rpcs3/Emu/NP/rpcn_client.cpp e suba este junto (1.10.0 = 32, 1.11.0 = 33, 1.12.x = 34).
+RPCN_VERSAO=1.12.1
+RPCN_SHA256=73073d186f6a8597b7112e168712b578afcc1ed69906ffba948bb0743d4b2bb6
 if [[ $PS3 -eq 1 && "$(uname -m)" != x86_64 ]]; then
     echo "O RPCN pronto é só para x86-64 e esta máquina é $(uname -m): sigo sem o PS3." >&2
     PS3=0

@@ -3,6 +3,7 @@
 
 #include "Common.hpp"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -108,6 +109,9 @@ struct Options {
     std::wstring renderResolution;
     // DLSS 5 through ReShade, with the files the user put in addons\dlss5 (see Dlss5.hpp).
     bool dlss5 = false;
+    // Run on the runner's own thread (never saved): before a native game starts, and after it ended. The client
+    // uses them for the PS3's shader cache shared with friends (CachePs3.hpp).
+    std::function<void()> beforeStart, afterEnd;
 };
 
 // Where a game keeps its saves, options, logs and art: saves\<console>\<title> beside this program, with what

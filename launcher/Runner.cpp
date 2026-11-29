@@ -282,10 +282,9 @@ std::string PlayerRpcnName(const std::wstring& root) {
 
 namespace {
 
-// Turns the PS3 core's network on (internet, RPCN, UPnP for the games' direct links) or off, in its config.yml's Net
-// section; the other lines stay as they are. Nothing to do while the file doesn't exist (the core makes it on its first
-// start, network off, which is RPCS3's default).
-void SetPs3Network(const std::wstring& root, bool on) {
+// Sets keys of one top-level section ("Net:", "Video:") of the PS3 core's config.yml; the other lines stay as they are.
+// Nothing to do while the file doesn't exist (the core makes it on its first start, with RPCS3's defaults).
+void SetPs3Config(const std::wstring& root, const char* section, const std::vector<std::pair<std::string, std::string>>& keys) {
     const std::wstring path = root + L"\\bios\\retroarch\\rpcs3\\config\\config.yml";
     const std::string text = ReadBytes(path);
     if (text.empty()) return;
@@ -300,17 +299,14 @@ void SetPs3Network(const std::wstring& root, bool on) {
         start = end + 1;
         const bool cr = !line.empty() && line.back() == '\r';
         if (cr) line.pop_back();
-        if (!line.empty() && line[0] != ' ') inNet = line == "Net:";
+        if (!line.empty() && line[0] != ' ') inNet = line == std::string(section) + ":";
         if (inNet) {
-            const auto set = [&](const char* key, const char* value) {
-                const std::string prefix = std::string("  ") + key + ":";
-                if (line.rfind(prefix, 0) != 0) return;
+            for (const auto& [key, value] : keys) {
+                const std::string prefix = "  " + key + ":";
+                if (line.rfind(prefix, 0) != 0) continue;
                 const std::string wanted = prefix + " " + value;
                 if (line != wanted) line = wanted, changed = true;
-            };
-            set("Internet enabled", on ? "Connected" : "Disconnected");
-            set("PSN status", on ? "RPCN" : "Disconnected");
-            set("UPNP Enabled", on ? "true" : "false");
+            }
         }
         out += line;
         if (cr) out += '\r';
@@ -322,6 +318,26 @@ void SetPs3Network(const std::wstring& root, bool on) {
     DWORD put = 0;
     WriteFile(file, out.data(), static_cast<DWORD>(out.size()), &put, nullptr);
     CloseHandle(file);
+}
+
+// The PS3 core's network on (internet, RPCN, UPnP for the games' direct links) or off (RPCS3's default).
+void SetPs3Network(const std::wstring& root, bool on) {
+    SetPs3Config(root, "Net", {{"Internet enabled", on ? "Connected" : "Disconnected"}, {"PSN status", on ? "RPCN" : "Disconnected"},
+                               {"UPNP Enabled", on ? "true" : "false"}});
+}
+
+// The PS3's picture for this game. RPCS3 draws at the PS3's 720p (scale 100) and stretched that to the screen, which
+// looked pixelated on a 1080p one (29/11/2026). Automatic follows Ranga's quality: fraco/ruim 720p, bom 1080p (150),
+// otimo 1440p (200); textures with 16x anisotropic filtering from bom up; FSR to bring the picture to the window.
+void SetPs3Video(const std::wstring& root, const Game& game) {
+    const std::wstring quality = Quality(root);
+    const bool low = quality == L"fraco" || quality == L"ruim";
+    std::string scale = ReadCoreOption(game, "rpcs3_resolucao"), aniso = ReadCoreOption(game, "rpcs3_anisotropico"), output = ReadCoreOption(game, "rpcs3_saida");
+    if (scale.empty() || scale == "auto") scale = low ? "100" : quality == L"otimo" ? "200" : "150";
+    if (aniso.empty() || aniso == "auto") aniso = low ? "0" : "16";
+    if (output.empty() || output == "auto") output = "fsr";
+    SetPs3Config(root, "Video", {{"Resolution Scale", scale}, {"Anisotropic Filter Override", aniso},
+                                 {"Output Scaling Mode", output == "fsr" ? "FidelityFX Super Resolution" : output == "nitido" ? "Nearest" : "Bilinear"}});
 }
 
 // This PC's password on Ranga's RPCN servers: made once (24 random hex digits) and kept in engines.ini; nobody types it.
@@ -542,7 +558,12 @@ void Runner::RunExternal(const std::wstring& root, const Game& game, const Optio
     if (engine.native && game.system == L"PS3") {
         const bool online = ReadCoreOption(game, "rpcs3_online") == "ligado";
         SetPs3Network(root, online);
+        SetPs3Video(root, game);
         if (online) WriteRpcnAccount(root, game);
+    }
+    if (engine.native && options.beforeStart) {
+        Report(State::Preparing, L"Juntando o cache de efeitos dos amigos...");
+        options.beforeStart();
     }
     std::wstring command = EngineCommand(engine, coreRom, options.borderless && !engine.embed, game.title, workspace);
     if (noGame) {
@@ -625,6 +646,7 @@ void Runner::RunExternal(const std::wstring& root, const Game& game, const Optio
     if (engine.embed) EmbedUntilExit(process, game.title, options.borderless);
     Await(process, logs, game, L"game.log",
           [&](unsigned long code, unsigned long seconds) { return Diagnose(root, game, engine, rom, options, code, seconds); });
+    if (engine.native && options.afterEnd) options.afterEnd();
 }
 
 }

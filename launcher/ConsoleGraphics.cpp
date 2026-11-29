@@ -164,6 +164,12 @@ const std::vector<GraphicsOption> kPs2 = {
 // PS3: the core's only option on this list; the PS3's graphics and online have their own sections. 1 by default: with
 // more pads connected, some games ask who plays with which controller.
 const std::vector<GraphicsOption> kPs3 = {
+    {"Imagem", "rpcs3_resolucao", "Resolução interna", {{"auto", "Automático (segue a Qualidade)"}, {"100", "720p (original do PS3)"}, {"150", "1080p"}, {"200", "1440p"}, {"300", "4K"}},
+     "Mais alta deixa a imagem nítida e pesa mais na placa de vídeo. Automático: 720p no Fraco, 1080p no Bom, 1440p no Ótimo. Vale ao reabrir."},
+    {"Imagem", "rpcs3_anisotropico", "Filtro anisotrópico", {{"auto", "Automático"}, {"0", "Desligado"}, {"16", "16x"}},
+     "Deixa nítidas as texturas do chão e das paredes vistas de longe; quase não pesa. Vale ao reabrir."},
+    {"Imagem", "rpcs3_saida", "Ajuste à tela", {{"auto", "Automático (FSR)"}, {"fsr", "FSR (nítido)"}, {"suave", "Suave"}, {"nitido", "Pixels (sem filtro)"}},
+     "Como a imagem é esticada até o tamanho da tela. Vale ao reabrir."},
     {"Controles", "rpcs3_jogadores", "Jogadores no mesmo PC", {{"auto", "Automático (1)"}, {"2", "2"}, {"3", "3"}, {"4", "4"}},
      "Um controle por jogador ligado no PC, para jogos de PS3 com tela dividida ou vários jogadores na mesma TV (como Call of Duty ou LittleBigPlanet). Deixe em 1 quando jogar sozinho. Vale ao reabrir."},
 };

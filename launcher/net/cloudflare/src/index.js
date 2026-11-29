@@ -51,6 +51,13 @@
 //   GET  /nuvem/parte?hash=X&indice=N                     um pedaço
 //   POST /nuvem/limpar                                    apaga tudo desta conta na nuvem
 //
+// Cache de shaders do PS3 (o que o RPCS3 compila ao ver cada efeito; serve em qualquer PC): um pacote por conta e por
+// jogo, que só a conta e os amigos dela veem. Quem joga junta os pacotes dos amigos ao seu e pula os trancos.
+//   GET  /cache?jogo=SERIAL                               "p<TAB>conta<TAB>hash<TAB>tamanho<TAB>bruto<TAB>partes<TAB>quando"
+//   POST /cache/parte      hash, indice, dados (base64, até NUVEM_PARTE)
+//   POST /cache/fechar     jogo, hash, tamanho, bruto, partes   (troca o pacote desta conta para esse jogo)
+//   GET  /cache/parte?conta=X&hash=Y&indice=N             um pedaço (da própria conta ou de um amigo)
+//
 // O dono do Ranga (cabeçalho X-Ranga-Dono com o segredo DONO_CHAVE):
 //   GET  /dono/contas?busca=texto                         as contas (as mais novas primeiro)
 //   POST /dono/banir       conta, motivo                  (fecha as sessões, desfaz as amizades, o PC dela não cria outra)
@@ -84,6 +91,9 @@ const GROUPS_PER_ACCOUNT = 20;
 const NUVEM_MAX = 64 * 1024 * 1024;
 const NUVEM_PARTE = 700 * 1024;
 const NUVEM_ARQUIVO = 24 * 1024 * 1024;
+// O cache de shaders: um pacote de até 24 MB comprimido por jogo, e 96 MB por conta somando os jogos.
+const CACHE_PACOTE = 24 * 1024 * 1024;
+const CACHE_MAX = 96 * 1024 * 1024;
 const SESSION_DAYS = 365;
 const hex32 = /^[0-9a-f]{32}$/;
 
@@ -793,10 +803,76 @@ async function cloudClear(env, me) {
   return answer(200, { ok: 1 });
 }
 
+// ---- Cache de shaders do PS3 ----
+
+// O serial do jogo, como o RPCS3 nomeia a pasta (BLUS31270, NPUB30000...).
+const serialOk = (text) => /^[A-Z]{4}[0-9]{5}$/.test(String(text || ""));
+
+async function cacheList(env, me, game) {
+  if (!serialOk(game)) return answer(400, { erro: "Jogo inválido." });
+  const { results } = await env.DB.prepare(
+    "SELECT p.conta, p.hash, p.tamanho, p.bruto, p.partes, p.quando FROM cache_pacotes p WHERE p.jogo = ?2 AND (p.conta = ?1 OR EXISTS " +
+      "(SELECT 1 FROM amizades f WHERE f.aceita = 1 AND ((f.a = ?1 AND f.b = p.conta) OR (f.b = ?1 AND f.a = p.conta))))"
+  ).bind(me.id, game).all();
+  let out = "";
+  for (const r of results) out += `p\t${r.conta}\t${r.hash}\t${r.tamanho}\t${r.bruto}\t${r.partes}\t${r.quando}\n`;
+  return answer(200, null, out);
+}
+
+async function cachePart(env, me, fields) {
+  const hash = fields.hash || "", index = Number(fields.indice), data = (fields.dados || "").trim();
+  if (!hex16.test(hash) || !Number.isInteger(index) || index < 0 || index > 64 || data === "") return answer(400, { erro: "Pedaço inválido." });
+  if (data.length > NUVEM_PARTE || !/^[A-Za-z0-9+/=]+$/.test(data)) return answer(400, { erro: "Pedaço grande demais ou inválido." });
+  if (!(await allowed(env, "cache:" + me.id, 500, 3600))) return answer(429, { erro: "Envio demais de cache nesta hora. Espere um pouco." });
+  await env.DB.prepare("INSERT INTO cache_partes (conta, hash, indice, dados, quando) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(conta, hash, indice) DO UPDATE SET dados = ?4, quando = ?5")
+    .bind(me.id, hash, index, data, now()).run();
+  return answer(200, { ok: 1 });
+}
+
+async function cacheClose(env, me, fields) {
+  const game = fields.jogo || "", hash = fields.hash || "";
+  const size = Number(fields.tamanho), raw = Number(fields.bruto), parts = Number(fields.partes);
+  if (!serialOk(game) || !hex16.test(hash) || !Number.isInteger(size) || !Number.isInteger(raw) || !Number.isInteger(parts) || parts < 1 || parts > 64 || size < 0 || raw < 0)
+    return answer(400, { erro: "Pacote inválido." });
+  if (size > CACHE_PACOTE) return answer(400, { erro: "O cache desse jogo é grande demais para mandar." });
+  const got = await env.DB.prepare("SELECT COUNT(*) AS n FROM cache_partes WHERE conta = ? AND hash = ? AND indice < ?").bind(me.id, hash, parts).first();
+  if (got.n !== parts) return answer(400, { erro: "Faltam pedaços desse cache." });
+  const used = await env.DB.prepare("SELECT COALESCE(SUM(tamanho), 0) AS n FROM cache_pacotes WHERE conta = ? AND jogo != ?").bind(me.id, game).first();
+  if (used.n + size > CACHE_MAX) return answer(507, { erro: `O espaço de cache desta conta encheu (${Math.round(CACHE_MAX / 1048576)} MB).` });
+  const current = await env.DB.prepare("SELECT hash FROM cache_pacotes WHERE conta = ? AND jogo = ?").bind(me.id, game).first();
+  const steps = [
+    env.DB.prepare("INSERT INTO cache_pacotes (conta, jogo, hash, tamanho, bruto, partes, quando) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) " +
+      "ON CONFLICT(conta, jogo) DO UPDATE SET hash = ?3, tamanho = ?4, bruto = ?5, partes = ?6, quando = ?7").bind(me.id, game, hash, size, raw, parts, now()),
+  ];
+  if (current && current.hash !== hash) {
+    steps.push(env.DB.prepare("DELETE FROM cache_partes WHERE conta = ?1 AND hash = ?2 AND NOT EXISTS (SELECT 1 FROM cache_pacotes WHERE conta = ?1 AND hash = ?2 AND jogo != ?3)")
+      .bind(me.id, current.hash, game));
+  }
+  await env.DB.batch(steps);
+  return answer(200, { ok: 1 });
+}
+
+async function cacheRead(env, me, owner, hash, index) {
+  if (!hex32.test(owner || "") || !hex16.test(hash || "") || !Number.isInteger(index)) return answer(400);
+  // Só o próprio pacote ou o de um amigo (amizade aceita), e só um pacote que esteja valendo.
+  if (owner !== me.id) {
+    const f = await friendship(env, me.id, owner);
+    if (!f || f.aceita !== 1) return answer(403);
+  }
+  const pack = await env.DB.prepare("SELECT 1 FROM cache_pacotes WHERE conta = ? AND hash = ?").bind(owner, hash).first();
+  if (!pack) return answer(404);
+  const row = await env.DB.prepare("SELECT dados FROM cache_partes WHERE conta = ? AND hash = ? AND indice = ?").bind(owner, hash, index).first();
+  if (!row) return answer(404);
+  return new Response(row.dados, { status: 200, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
+}
+
 // Pedaços de envios que nunca fecharam (o PC caiu no meio), depois de um dia.
 async function cleanCloud(env) {
   await env.DB.prepare(
     "DELETE FROM nuvem_partes WHERE quando < ? AND NOT EXISTS (SELECT 1 FROM nuvem_arquivos a WHERE a.conta = nuvem_partes.conta AND a.hash = nuvem_partes.hash)"
+  ).bind(now() - 86400).run();
+  await env.DB.prepare(
+    "DELETE FROM cache_partes WHERE quando < ? AND NOT EXISTS (SELECT 1 FROM cache_pacotes p WHERE p.conta = cache_partes.conta AND p.hash = cache_partes.hash)"
   ).bind(now() - 86400).run();
 }
 
@@ -816,7 +892,7 @@ export default {
     if (Math.random() < 0.002) ctx.waitUntil(cleanCloud(env).catch(() => {}));
     let fields = {}, body = "";
     if (request.method === "POST") {
-      const limit = path === "/midia" ? MAX_MEDIA + 1024 : path === "/imagem" ? MAX_IMAGE + 1024 : path === "/nuvem/parte" ? NUVEM_PARTE + 1024 : MAX_BODY;
+      const limit = path === "/midia" ? MAX_MEDIA + 1024 : path === "/imagem" ? MAX_IMAGE + 1024 : path === "/nuvem/parte" || path === "/cache/parte" ? NUVEM_PARTE + 1024 : MAX_BODY;
       if (Number(request.headers.get("Content-Length") || "0") > limit) return answer(400, { erro: "Pedido grande demais." });
       body = await request.text();
       if (body.length > limit) return answer(400, { erro: "Pedido grande demais." });
@@ -889,6 +965,8 @@ export default {
       if (path === "/nuvem/parte") return cloudPart(env, me, fields);
       if (path === "/nuvem/fechar") return cloudClose(env, me, fields);
       if (path === "/nuvem/limpar") return cloudClear(env, me);
+      if (path === "/cache/parte") return cachePart(env, me, fields);
+      if (path === "/cache/fechar") return cacheClose(env, me, fields);
     } else {
       if (path === "/amigos") return friends(env, me);
       if (path === "/midia") return readMedia(env, me, url.searchParams.get("conta"), url.searchParams.get("tipo"));
@@ -904,6 +982,8 @@ export default {
       }
       if (path === "/nuvem") return cloudList(env, me);
       if (path === "/nuvem/parte") return cloudRead(env, me, url.searchParams.get("hash"), Number(url.searchParams.get("indice")));
+      if (path === "/cache") return cacheList(env, me, url.searchParams.get("jogo"));
+      if (path === "/cache/parte") return cacheRead(env, me, url.searchParams.get("conta"), url.searchParams.get("hash"), Number(url.searchParams.get("indice")));
     }
     return answer(404);
   },

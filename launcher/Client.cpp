@@ -21,6 +21,7 @@
 #include "Cloud.hpp"
 #include "CrashReport.hpp"
 #include "ControleDb.hpp"
+#include "CachePs3.hpp"
 
 #include <d3d11.h>
 #include <shellapi.h>
@@ -4727,6 +4728,19 @@ struct Client {
         ImGui::Dummy(ImVec2(0, 2 * scale));
         const bool running = runner.Busy() && runner.TitleId() == game.titleId;
         ImGui::BeginDisabled(running);
+        {
+            // The shader cache shared with friends (CachePs3.hpp): one switch for every PS3 game.
+            bool shared = Ps3CacheShared(library.Root());
+            label("Cache de efeitos");
+            if (ImGui::Checkbox("##ps3cache", &shared)) SetPs3CacheShared(library.Root(), shared);
+            ImGui::SameLine();
+            ImGui::TextDisabled(shared ? "compartilhado com os amigos" : "só neste PC");
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("Os efeitos que o PS3 compila na primeira vez (os trancos do começo) vão para os seus amigos, e os deles vêm para você "
+                                "antes de abrir o jogo. Só os efeitos do jogo, nada seu; precisa estar na sua conta do Ranga.");
+            ImGui::PopTextWrapPos();
+        }
         bool on = ReadCoreOption(game, "rpcs3_online") == "ligado";
         label("Online (RPCN)");
         if (ImGui::Checkbox("##ps3online", &on)) WriteCoreOption(game, "rpcs3_online", on ? "ligado" : "desligado");
@@ -6090,6 +6104,13 @@ struct Client {
         SetEnvironmentVariableW(L"RANGA_CONVITE", Wide(InviteText(invite)).c_str());
         Options run = options;
         if (!way.empty() && !option.empty()) run.room = option + "=" + way;
+        // The PS3's shader cache: the friends' merged in before the game, this PC's sent after it (CachePs3.hpp).
+        if (game.system == L"PS3" && !profile.session.empty() && !profile.accountId.empty() && Ps3CacheShared(library.Root())) {
+            const std::wstring root = library.Root(), serial = game.serial;
+            const std::string account = profile.accountId, session = profile.session;
+            run.beforeStart = [root, serial, account, session] { FetchPs3Cache(root, account, session, serial); };
+            run.afterEnd = [root, serial, account, session] { SendPs3Cache(root, account, session, serial); };
+        }
         runner.Start(library.Root(), game, run);
         logDirty = true;
     }
