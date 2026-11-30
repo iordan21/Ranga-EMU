@@ -4116,6 +4116,7 @@ struct Client {
         if (game.system == L"XBOX" && EngineFor(game.system).native) XboxOnlineSection(game, label, labelWidth, scale);
         if (game.system == L"SWITCH" && EngineFor(game.system).native) ShaderCacheSection(game, label, labelWidth, scale);
         if (game.system == L"SWITCH" && EngineFor(game.system).native) SwitchModsSection(game, labelWidth, scale);
+        if (game.system == L"SWITCH" && EngineFor(game.system).native) SwitchAmiiboSavesSection(game, labelWidth, scale);
         if (game.system == L"SWITCH" && EngineFor(game.system).native) {
             // Eden's multiplayer rooms: the game's local wireless / LAN mode goes through a room over UDP. The core
             // joins or hosts the room when the game starts, so nothing here changes a game that is already open.
@@ -4723,6 +4724,75 @@ struct Client {
             ImGui::TextDisabled("%s", kinds.c_str());
         }
         ImGui::EndDisabled();
+    }
+
+    // The Switch game's amiibo and save (SwitchMods.hpp): the amiibo the game gets when it asks for one, and the save
+    // brought in from elsewhere or opened in Explorer.
+    std::wstring switchToolMessage;
+    void SwitchAmiiboSavesSection(const Game& game, float labelWidth, float scale) {
+        const std::wstring id = DetectSwitchContent(game.folder).titleId;
+        if (id.size() != 16) return;
+        const std::wstring root = library.Root();
+        const bool running = runner.Busy() && runner.TitleId() == game.titleId;
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::Separator();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+        ImGui::TextUnformatted("Amiibo");
+        ImGui::PopStyleColor();
+        // The list is read again each time the page draws; it is a handful of files.
+        const std::vector<std::wstring> amiibo = ListSwitchAmiibo(root);
+        const std::string chosen = ReadCoreOption(game, "eden_amiibo");
+        std::string shown = "Nenhum";
+        for (const auto& name : amiibo)
+            if (!chosen.empty() && Utf8(SwitchAmiiboFolder(root) + L"\\" + name) == chosen) shown = Utf8(name);
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::SetNextItemWidth(260 * scale);
+        ImGui::BeginDisabled(running);
+        if (ImGui::BeginCombo("##amiibo", shown == "Nenhum" ? Idioma::Tr("Nenhum") : shown.c_str())) {
+            if (ImGui::Selectable(Idioma::Tr("Nenhum"), shown == "Nenhum")) WriteCoreOption(game, "eden_amiibo", "");
+            for (const auto& name : amiibo)
+                if (ImGui::Selectable(Utf8(name).c_str(), Utf8(name) == shown)) WriteCoreOption(game, "eden_amiibo", Utf8(SwitchAmiiboFolder(root) + L"\\" + name));
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Adicionar amiibo (.bin)")) {
+            const std::vector<std::wstring> files = PickFiles(L"Escolha os amiibo (.bin) ou a key_retail.bin");
+            if (!files.empty()) switchToolMessage = AddSwitchAmiibo(root, files);
+        }
+        ImGui::EndDisabled();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Quando o jogo pedir um amiibo, o Ranga encosta o escolhido no controle sozinho.");
+        if (!SwitchAmiiboKeys(root))
+            ImGui::TextDisabled("Alguns jogos só leem amiibo com a key_retail.bin (tirada de um console seu): adicione ela pelo mesmo botão.");
+        ImGui::PopTextWrapPos();
+        // Save.
+        ImGui::Dummy(ImVec2(0, 4 * scale));
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+        ImGui::TextUnformatted("Save");
+        ImGui::PopStyleColor();
+        const std::wstring save = SwitchSaveFolder(root, id);
+        ImGui::SameLine();
+        ImGui::TextDisabled(save.empty() ? "esse jogo ainda não salvou aqui" : "salvo neste PC");
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::BeginDisabled(running);
+        if (ImGui::Button("Trazer um save##switch")) {
+            const std::wstring folder = PickPath(L"Escolha a pasta com os arquivos do save", nullptr, nullptr);
+            if (!folder.empty()) switchToolMessage = ImportSwitchSave(root, id, folder);
+        }
+        ImGui::EndDisabled();
+        if (!save.empty()) {
+            ImGui::SameLine();
+            if (ImGui::Button("Abrir a pasta do save")) ShellExecuteW(window, L"open", save.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        if (!switchToolMessage.empty()) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", Utf8(switchToolMessage).c_str());
+            ImGui::PopTextWrapPos();
+        }
     }
 
     template <typename Label> void ShaderCacheSection(const Game& game, Label& label, float labelWidth, float scale) {

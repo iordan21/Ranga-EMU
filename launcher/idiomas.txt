@@ -6910,3 +6910,53 @@ O Ranga ainda está preparando esse jogo para o seu PC. Espere terminar (aparece
 Ranga is still preparing this game for your PC. Wait for it to finish (it shows on the game's page) and open it again.
 Ranga ещё готовит эту игру для вашего ПК. Дождитесь окончания (видно на странице игры) и запустите снова.
 Ranga todavía está preparando este juego para tu PC. Espera a que termine (aparece en la página del juego) y ábrelo de nuevo.
+
+Amiibo
+Amiibo
+Amiibo
+Amiibo
+
+Adicionar amiibo (.bin)
+Add amiibo (.bin)
+Добавить amiibo (.bin)
+Añadir amiibo (.bin)
+
+Escolha os amiibo (.bin) ou a key_retail.bin
+Choose the amiibo (.bin) or key_retail.bin
+Выберите amiibo (.bin) или key_retail.bin
+Elige los amiibo (.bin) o la key_retail.bin
+
+Quando o jogo pedir um amiibo, o Ranga encosta o escolhido no controle sozinho.
+When the game asks for an amiibo, Ranga taps the chosen one on the controller by itself.
+Когда игра попросит amiibo, Ranga сама приложит выбранный к контроллеру.
+Cuando el juego pida un amiibo, Ranga acerca el elegido al control solo.
+
+Alguns jogos só leem amiibo com a key_retail.bin (tirada de um console seu): adicione ela pelo mesmo botão.
+Some games only read amiibo with key_retail.bin (taken from a console of yours): add it with the same button.
+Некоторые игры читают amiibo только с key_retail.bin (снятым с вашей консоли): добавьте его той же кнопкой.
+Algunos juegos solo leen amiibo con la key_retail.bin (sacada de una consola tuya): agrégala con el mismo botón.
+
+esse jogo ainda não salvou aqui
+this game hasn't saved here yet
+эта игра ещё не сохранялась здесь
+este juego todavía no guardó aquí
+
+salvo neste PC
+saved on this PC
+сохранено на этом ПК
+guardado en este PC
+
+Trazer um save##switch
+Bring in a save##switch
+Добавить сохранение##switch
+Traer una partida##switch
+
+Escolha a pasta com os arquivos do save
+Choose the folder with the save files
+Выберите папку с файлами сохранения
+Elige la carpeta con los archivos de la partida
+
+Abrir a pasta do save
+Open the save folder
+Открыть папку сохранения
+Abrir la carpeta de la partida

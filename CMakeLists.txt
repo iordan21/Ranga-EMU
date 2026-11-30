@@ -108,7 +108,7 @@ if(WIN32)
     target_include_directories(RangaRetro PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/libretro ${CMAKE_SOURCE_DIR}/3rdparty/Vulkan-Headers/include ${CMAKE_SOURCE_DIR}/3rdparty/stb)
     target_compile_definitions(RangaRetro PRIVATE UNICODE _UNICODE)
     target_link_options(RangaRetro PRIVATE -municode -static)
-    target_link_libraries(RangaRetro PRIVATE SDL2-static rcheevos chdr-static d3d11 d3dcompiler dxgi dwmapi opengl32 gdi32 ws2_32 winhttp iphlpapi)
+    target_link_libraries(RangaRetro PRIVATE SDL2-static rcheevos chdr-static d3d11 d3dcompiler dxgi dwmapi gdi32 ws2_32 winhttp iphlpapi)
     # The table server of online play for the consoles whose cores have none (launcher/net), shipped as toolsanga-sala.exe.
     add_executable(RangaSala launcher/net/RangaSala.cpp)
     set_target_properties(RangaSala PROPERTIES OUTPUT_NAME ranga-sala)

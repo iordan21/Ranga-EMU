@@ -33,6 +33,7 @@
 #include <dwmapi.h>
 
 #include <algorithm>
+#include <atomic>
 #include <ctime>
 #include <chrono>
 #include <cmath>
@@ -411,12 +412,53 @@ int16_t RETRO_CALLCONV InputState(unsigned port, unsigned device, unsigned index
     return 0;
 }
 
+// The rumble a core asks for is only noted here and sent to the pads by the main loop (ApplyRumble): the Switch core asks
+// from its emulation thread, and SDL's pads touched from two threads at once corrupted the heap (0xC0000374 in SDL_Quit's
+// free, 30/11/2026).
+std::atomic<uint16_t> g_rumbleStrong[kPorts], g_rumbleWeak[kPorts];
+std::atomic<bool> g_rumbleChanged{false};
+
 bool RETRO_CALLCONV SetRumble(unsigned port, retro_rumble_effect effect, uint16_t strength) {
-    static uint16_t strong[kPorts], weak[kPorts];
-    if (port >= kPorts || g_pads[port] == nullptr) return false;
-    (effect == RETRO_RUMBLE_STRONG ? strong : weak)[port] = strength;
-    SDL_GameControllerRumble(g_pads[port], strong[port], weak[port], strong[port] || weak[port] ? 5000 : 0);
+    if (port >= kPorts) return false;
+    (effect == RETRO_RUMBLE_STRONG ? g_rumbleStrong : g_rumbleWeak)[port] = strength;
+    g_rumbleChanged = true;
     return true;
+}
+
+void ApplyRumble() {
+    if (!g_rumbleChanged.exchange(false)) return;
+    for (int port = 0; port < kPorts; ++port) {
+        if (g_pads[port] == nullptr) continue;
+        const uint16_t strong = g_rumbleStrong[port], weak = g_rumbleWeak[port];
+        SDL_GameControllerRumble(g_pads[port], strong, weak, strong || weak ? 5000 : 0);
+    }
+}
+
+// The pads' motion sensors (a DualSense's, a DualShock 4's, a Switch Pro's), for the cores that ask (the Switch's):
+// SDL's axes as they are, the accelerometer in g and the gyro in radians per second. A pad without them reads 0.
+bool RETRO_CALLCONV SetSensorState(unsigned port, retro_sensor_action action, unsigned) {
+    if (port >= kPorts || g_pads[port] == nullptr) return false;
+    const bool on = action == RETRO_SENSOR_ACCELEROMETER_ENABLE || action == RETRO_SENSOR_GYROSCOPE_ENABLE;
+    const SDL_SensorType type = action == RETRO_SENSOR_ACCELEROMETER_ENABLE || action == RETRO_SENSOR_ACCELEROMETER_DISABLE ? SDL_SENSOR_ACCEL : SDL_SENSOR_GYRO;
+    if (action != RETRO_SENSOR_ACCELEROMETER_ENABLE && action != RETRO_SENSOR_ACCELEROMETER_DISABLE && action != RETRO_SENSOR_GYROSCOPE_ENABLE &&
+        action != RETRO_SENSOR_GYROSCOPE_DISABLE)
+        return false;
+    if (!SDL_GameControllerHasSensor(g_pads[port], type)) return false;
+    return SDL_GameControllerSetSensorEnabled(g_pads[port], type, on ? SDL_TRUE : SDL_FALSE) == 0;
+}
+
+float RETRO_CALLCONV SensorInput(unsigned port, unsigned id) {
+    if (port >= kPorts || g_pads[port] == nullptr || id > RETRO_SENSOR_GYROSCOPE_Z) return 0.0f;
+    const bool gyro = id >= RETRO_SENSOR_GYROSCOPE_X;
+    const SDL_SensorType type = gyro ? SDL_SENSOR_GYRO : SDL_SENSOR_ACCEL;
+    if (!SDL_GameControllerIsSensorEnabled(g_pads[port], type)) {
+        // A pad plugged in after the core asked: its sensors are switched on the first time they are read.
+        if (!SDL_GameControllerHasSensor(g_pads[port], type) || SDL_GameControllerSetSensorEnabled(g_pads[port], type, SDL_TRUE) != 0) return 0.0f;
+    }
+    float values[3] = {};
+    if (SDL_GameControllerGetSensorData(g_pads[port], type, values, 3) != 0) return 0.0f;
+    const float value = values[id % 3];
+    return gyro ? value : value / SDL_STANDARD_GRAVITY;
 }
 
 // ------------------------------------------------------------------------------------------------------- environment
@@ -579,6 +621,12 @@ bool RETRO_CALLCONV Environment(unsigned command, void* data) {
         case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE:
             static_cast<retro_rumble_interface*>(data)->set_rumble_state = SetRumble;
             return true;
+        case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
+            auto* sensors = static_cast<retro_sensor_interface*>(data);
+            sensors->set_sensor_state = SetSensorState;
+            sensors->get_sensor_input = SensorInput;
+            return true;
+        }
         case RETRO_ENVIRONMENT_SET_MESSAGE: {
             const auto* message = static_cast<const retro_message*>(data);
             Log("[core] %s\n", message->msg);
@@ -1066,28 +1114,49 @@ void(WINAPI* BlitFramebuffer)(GLint, GLint, GLint, GLint, GLint, GLint, GLint, G
 BOOL(WINAPI* SwapInterval)(int);
 }
 
-extern "C" {
-__declspec(dllimport) void WINAPI glViewport(int, int, int, int);
-__declspec(dllimport) void WINAPI glClearColor(float, float, float, float);
-__declspec(dllimport) void WINAPI glClear(unsigned);
-__declspec(dllimport) void WINAPI glDisable(unsigned);
-__declspec(dllimport) void WINAPI glColorMask(unsigned char, unsigned char, unsigned char, unsigned char);
-__declspec(dllimport) void WINAPI glGenTextures(int, unsigned*);
-__declspec(dllimport) void WINAPI glBindTexture(unsigned, unsigned);
-__declspec(dllimport) void WINAPI glTexImage2D(unsigned, int, int, int, int, int, unsigned, unsigned, const void*);
-__declspec(dllimport) void WINAPI glTexParameteri(unsigned, unsigned, int);
-__declspec(dllimport) void WINAPI glReadPixels(int, int, int, int, unsigned, unsigned, void*);
-}
+// OpenGL 1.1 and wgl, from opengl32.dll loaded only when a core asks for OpenGL (LoadOpenGl). Imported, the DLL was in
+// every game's process, and its per-thread cleanup crashed (0xC0000374, heap corruption) as the Switch core's threads
+// ended when a game closed: 2 closes in 5 on 29/11/2026. The Vulkan cores (Switch, PS3, Wii U) never need it.
+void(WINAPI* glViewport)(int, int, int, int) = nullptr;
+void(WINAPI* glClearColor)(float, float, float, float) = nullptr;
+void(WINAPI* glClear)(unsigned) = nullptr;
+void(WINAPI* glDisable)(unsigned) = nullptr;
+void(WINAPI* glColorMask)(unsigned char, unsigned char, unsigned char, unsigned char) = nullptr;
+void(WINAPI* glGenTextures)(int, unsigned*) = nullptr;
+void(WINAPI* glBindTexture)(unsigned, unsigned) = nullptr;
+void(WINAPI* glTexImage2D)(unsigned, int, int, int, int, int, unsigned, unsigned, const void*) = nullptr;
+void(WINAPI* glTexParameteri)(unsigned, unsigned, int) = nullptr;
+void(WINAPI* glReadPixels)(int, int, int, int, unsigned, unsigned, void*) = nullptr;
+HGLRC(WINAPI* pwglCreateContext)(HDC) = nullptr;
+BOOL(WINAPI* pwglMakeCurrent)(HDC, HGLRC) = nullptr;
+BOOL(WINAPI* pwglDeleteContext)(HGLRC) = nullptr;
+PROC(WINAPI* pwglGetProcAddress)(LPCSTR) = nullptr;
 
 retro_hw_render_callback g_hw{};
 bool g_hwActive = false;
 unsigned g_hwFramebuffer = 0;
 HMODULE g_openGl = nullptr;
 
+// opengl32.dll and its entry points, the first time a core asks for OpenGL.
+bool LoadOpenGl() {
+    if (g_openGl != nullptr) return pwglCreateContext != nullptr;
+    g_openGl = LoadLibraryW(L"opengl32.dll");
+    if (g_openGl == nullptr) return false;
+    const auto load = [](auto& function, const char* name) {
+        function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(reinterpret_cast<void*>(GetProcAddress(g_openGl, name)));
+        return function != nullptr;
+    };
+    return load(glViewport, "glViewport") & load(glClearColor, "glClearColor") & load(glClear, "glClear") & load(glDisable, "glDisable") &
+           load(glColorMask, "glColorMask") & load(glGenTextures, "glGenTextures") & load(glBindTexture, "glBindTexture") &
+           load(glTexImage2D, "glTexImage2D") & load(glTexParameteri, "glTexParameteri") & load(glReadPixels, "glReadPixels") &
+           load(pwglCreateContext, "wglCreateContext") & load(pwglMakeCurrent, "wglMakeCurrent") & load(pwglDeleteContext, "wglDeleteContext") &
+           load(pwglGetProcAddress, "wglGetProcAddress");
+}
+
 uintptr_t RETRO_CALLCONV HwCurrentFramebuffer() { return g_hwFramebuffer; }
 
 retro_proc_address_t RETRO_CALLCONV HwProcAddress(const char* name) {
-    void* function = reinterpret_cast<void*>(wglGetProcAddress(name));
+    void* function = reinterpret_cast<void*>(pwglGetProcAddress(name));
     // wglGetProcAddress answers 0, 1, 2, 3 or -1 for what opengl32.dll exports itself (OpenGL 1.1).
     const auto value = reinterpret_cast<intptr_t>(function);
     if (value >= -1 && value <= 3) function = reinterpret_cast<void*>(GetProcAddress(g_openGl, name));
@@ -1108,14 +1177,14 @@ public:
         format.cDepthBits = 24;
         format.cStencilBits = 8;
         if (!SetPixelFormat(dc, ChoosePixelFormat(dc, &format), &format)) return false;
-        g_openGl = LoadLibraryW(L"opengl32.dll");
-        HGLRC legacy = wglCreateContext(dc);
-        if (legacy == nullptr || !wglMakeCurrent(dc, legacy)) return false;
+        if (!LoadOpenGl()) return false;
+        HGLRC legacy = pwglCreateContext(dc);
+        if (legacy == nullptr || !pwglMakeCurrent(dc, legacy)) return false;
         context = legacy;
         // A core profile context of the version the core asked for; a core asking for plain OpenGL keeps the
         // compatibility context the driver gives, which on NVIDIA is the newest version.
         using CreateAttribs = HGLRC(WINAPI*)(HDC, HGLRC, const int*);
-        const auto createAttribs = reinterpret_cast<CreateAttribs>(reinterpret_cast<void*>(wglGetProcAddress("wglCreateContextAttribsARB")));
+        const auto createAttribs = reinterpret_cast<CreateAttribs>(reinterpret_cast<void*>(pwglGetProcAddress("wglCreateContextAttribsARB")));
         if (g_hw.context_type == RETRO_HW_CONTEXT_OPENGL_CORE && createAttribs != nullptr) {
             const int major = std::max<int>(3, static_cast<int>(g_hw.version_major));
             const int minor = g_hw.version_major >= 3 ? static_cast<int>(g_hw.version_minor) : 3;
@@ -1125,8 +1194,8 @@ public:
                 Log("[retro] OpenGL %d.%d core não disponível\n", major, minor);
                 return false;
             }
-            wglMakeCurrent(dc, core);
-            wglDeleteContext(legacy);
+            pwglMakeCurrent(dc, core);
+            pwglDeleteContext(legacy);
             context = core;
         }
         if (!(LoadGl(gl::GenFramebuffers, "glGenFramebuffers") & LoadGl(gl::BindFramebuffer, "glBindFramebuffer") &
@@ -1232,8 +1301,8 @@ public:
 
     ~GlVideo() {
         if (context != nullptr) {
-            wglMakeCurrent(nullptr, nullptr);
-            wglDeleteContext(context);
+            pwglMakeCurrent(nullptr, nullptr);
+            pwglDeleteContext(context);
         }
     }
 
@@ -2898,6 +2967,7 @@ int RetroMain(int argc, wchar_t** argv) {
         if (g_hwVulkan && (frames > 0 || !g_coreDraws)) RetroVulkan::BeginFrame();
         Netplay::Pump();
         PingBar::Tick(Netplay::FriendPing());
+        ApplyRumble();
         for (int i = 0; i < frames; ++i) {
             if (Netplay::Active()) {
                 Netplay::Send(LocalInput());

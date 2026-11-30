@@ -25,4 +25,18 @@ std::wstring AddSwitchMod(const std::wstring& root, const std::wstring& titleId,
 // A cheat file (<build id>.txt, as the cheat sites name them) as a mod of its own.
 std::wstring AddSwitchCheat(const std::wstring& root, const std::wstring& titleId, const std::wstring& file);
 
+// Amiibo: .bin dumps kept in bios\retroarch\eden\amiibo, one chosen per game (the core option eden_amiibo) and put on
+// the pad whenever the game waits for one. key_retail.bin, which some games need to read them, goes to eden\keys.
+std::wstring SwitchAmiiboFolder(const std::wstring& root);
+std::vector<std::wstring> ListSwitchAmiibo(const std::wstring& root);  // file names
+std::wstring AddSwitchAmiibo(const std::wstring& root, const std::vector<std::wstring>& files);
+bool SwitchAmiiboKeys(const std::wstring& root);
+
+// The game's save, where Eden keeps it: nand\user\save\0000000000000000\<user>\<title id>. Empty when the game never
+// saved here.
+std::wstring SwitchSaveFolder(const std::wstring& root, const std::wstring& titleId);
+// A save from elsewhere (the folder with the game's save files, as a console backup tool or a friend gives it): its
+// files go in, the save that was here kept aside first.
+std::wstring ImportSwitchSave(const std::wstring& root, const std::wstring& titleId, const std::wstring& folder);
+
 }
