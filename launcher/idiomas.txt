@@ -1706,10 +1706,10 @@ Console mode
 Режим консоли
 Modo de la consola
 
-Automático (na base)
-Automatic (docked)
-Автоматически (в доке)
-Automático (en la base)
+Automático (portátil no Fraco e Ruim)
+Automatic (handheld on Weak and Poor)
+Автоматически (портативный на слабом и плохом)
+Automático (portátil en Bajo y Malo)
 
 Na base (1080p)
 Docked (1080p)

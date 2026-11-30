@@ -5698,7 +5698,7 @@ struct Client {
          {{"auto", "Automático"}, {"0.5x", "0,5x (360p, PC bem fraco)"}, {"0.75x", "0,75x (540p)"}, {"1x", "1x (720p/1080p, original)"},
           {"1.5x", "1,5x"}, {"2x", "2x (1440p/2160p)"}, {"3x", "3x"}, {"4x", "4x (pesado)"}},
          "Quantas vezes a resolução do Switch. Vale quando o jogo abrir de novo."},
-        {"Imagem", "eden_modo", "Modo do console", {{"auto", "Automático (na base)"}, {"base", "Na base (1080p)"}, {"portatil", "Portátil (720p, mais leve)"}},
+        {"Imagem", "eden_modo", "Modo do console", {{"auto", "Automático (portátil no Fraco e Ruim)"}, {"base", "Na base (1080p)"}, {"portatil", "Portátil (720p, mais leve)"}},
          "Na base os jogos desenham em 1080p; no portátil, em 720p e mais leve. Vale ao reabrir."},
         {"Imagem", "eden_proporcao", "Proporção da tela",
          {{"auto", "Automático (16:9)"}, {"16:9", "16:9"}, {"4:3", "4:3"}, {"21:9", "21:9 (ultrawide)"}, {"16:10", "16:10"}, {"esticar", "Esticar na janela"}},
