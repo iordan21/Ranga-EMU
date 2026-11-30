@@ -6730,3 +6730,183 @@ Sua senha
 Your password
 Ваш пароль
 Tu contraseña
+
+Compatibilidade
+Compatibility
+Совместимость
+Compatibilidad
+
+Jogável
+Playable
+Играбельно
+Jugable
+
+Entra no jogo
+Ingame
+Запускается
+Entra al juego
+
+Só a abertura
+Intro only
+Только заставка
+Solo la intro
+
+Só carrega
+Loads only
+Только загрузка
+Solo carga
+
+Não abre
+Doesn't open
+Не запускается
+No abre
+
+Sem teste
+Not tested
+Не проверено
+Sin probar
+
+Dá para jogar do começo ao fim, com no máximo problemas pequenos.
+Can be played from start to finish, with small problems at most.
+Можно пройти от начала до конца, максимум с мелкими проблемами.
+Se puede jugar de principio a fin, como mucho con problemas pequeños.
+
+Chega no jogo, mas tem problemas que podem atrapalhar ou impedir de terminar.
+Gets in game, but has problems that may get in the way or stop you from finishing.
+Доходит до игры, но есть проблемы, которые могут мешать или не дать пройти.
+Llega al juego, pero tiene problemas que pueden molestar o impedir terminarlo.
+
+Passa só dos menus ou dos vídeos do começo.
+Only gets past the menus or the opening videos.
+Проходит только меню или начальные ролики.
+Solo pasa de los menús o los videos del inicio.
+
+Abre, mas fica na tela preta ou trava antes do menu.
+Opens, but stays on a black screen or hangs before the menu.
+Запускается, но остаётся чёрный экран или зависает до меню.
+Abre, pero se queda en pantalla negra o se cuelga antes del menú.
+
+Não abre no RPCS3 de hoje.
+Doesn't open in today's RPCS3.
+Не запускается в текущем RPCS3.
+No abre en el RPCS3 actual.
+
+O pessoal do RPCS3 ainda não testou esse jogo (ou essa versão dele).
+The RPCS3 team hasn't tested this game (or this version of it) yet.
+Команда RPCS3 ещё не проверяла эту игру (или эту её версию).
+El equipo de RPCS3 todavía no probó este juego (o esta versión).
+
+testado em %s
+tested on %s
+проверено %s
+probado el %s
+
+Preparar o jogo
+Prepare the game
+Подготовить игру
+Preparar el juego
+
+preparando em segundo plano...
+preparing in the background...
+подготовка в фоне...
+preparando en segundo plano...
+
+pronto: abre direto
+ready: opens right away
+готово: запускается сразу
+listo: abre directo
+
+ainda não
+not yet
+ещё нет
+todavía no
+
+O código do jogo é compilado para o seu processador uma vez, sem janela, enquanto você faz outra coisa. Assim ele não fica no \"Preparando\" quando você for jogar.
+The game's code is compiled for your processor once, with no window, while you do something else. So it won't sit on \"Preparing\" when you go to play.
+Код игры один раз компилируется под ваш процессор, без окна, пока вы заняты другим. Так она не будет висеть на «Подготовке», когда вы сядете играть.
+El código del juego se compila para tu procesador una vez, sin ventana, mientras haces otra cosa. Así no se queda en \"Preparando\" cuando vayas a jugar.
+
+Preparar de novo
+Prepare again
+Подготовить снова
+Preparar de nuevo
+
+Preparar agora
+Prepare now
+Подготовить сейчас
+Preparar ahora
+
+Atualizações, DLC e saves
+Updates, DLC and saves
+Обновления, DLC и сохранения
+Actualizaciones, DLC y partidas
+
+Instalar atualização ou DLC (.pkg)
+Install update or DLC (.pkg)
+Установить обновление или DLC (.pkg)
+Instalar actualización o DLC (.pkg)
+
+Escolha os .pkg (atualizações em ordem, ou DLC)
+Choose the .pkg files (updates in order, or DLC)
+Выберите .pkg (обновления по порядку или DLC)
+Elige los .pkg (actualizaciones en orden, o DLC)
+
+Trazer um save
+Bring in a save
+Добавить сохранение
+Traer una partida
+
+Escolha a pasta do save (a que tem o PARAM.SFO)
+Choose the save folder (the one with PARAM.SFO)
+Выберите папку сохранения (с PARAM.SFO)
+Elige la carpeta de la partida (la que tiene PARAM.SFO)
+
+Abrir a pasta de saves
+Open the saves folder
+Открыть папку сохранений
+Abrir la carpeta de partidas
+
+Trabalhando...
+Working...
+Работаю...
+Trabajando...
+
+Nenhum save desse jogo ainda.
+No saves for this game yet.
+Для этой игры пока нет сохранений.
+Todavía no hay partidas de este juego.
+
+Saves desse jogo: %d
+Saves for this game: %d
+Сохранений этой игры: %d
+Partidas de este juego: %d
+
+Guardar onde parei ao fechar (experimental)
+Keep where I stopped when closing (experimental)
+Сохранять место остановки при закрытии (экспериментально)
+Guardar donde me quedé al cerrar (experimental)
+
+Ao fechar, o jogo fica guardado exatamente onde estava, para continuar dali. Fechar demora mais, e em alguns jogos isso falha: salve no próprio jogo também.
+When closing, the game is kept exactly where it was, to continue from there. Closing takes longer, and in some games it fails: save in the game itself too.
+При закрытии игра сохраняется точно там, где была, чтобы продолжить оттуда. Закрытие дольше, и в некоторых играх это не работает: сохраняйтесь и в самой игре.
+Al cerrar, el juego queda guardado justo donde estaba, para seguir desde ahí. Cerrar tarda más y en algunos juegos falla: guarda también en el propio juego.
+
+Continuar de onde parei
+Continue where I stopped
+Продолжить с места остановки
+Continuar donde me quedé
+
+Troféus: %d de %d
+Trophies: %d of %d
+Трофеи: %d из %d
+Trofeos: %d de %d
+
+Troféu secreto
+Secret trophy
+Секретный трофей
+Trofeo secreto
+
+O Ranga ainda está preparando esse jogo para o seu PC. Espere terminar (aparece na página do jogo) e abra de novo.
+Ranga is still preparing this game for your PC. Wait for it to finish (it shows on the game's page) and open it again.
+Ranga ещё готовит эту игру для вашего ПК. Дождитесь окончания (видно на странице игры) и запустите снова.
+Ranga todavía está preparando este juego para tu PC. Espera a que termine (aparece en la página del juego) y ábrelo de nuevo.

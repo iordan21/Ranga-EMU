@@ -2780,9 +2780,13 @@ int RetroMain(int argc, wchar_t** argv) {
             std::fclose(file);
         }
     }
-    ShowWindow(g_window, SW_SHOWNORMAL);
-    SetForegroundWindow(g_window);
-    if (fullscreen) ToggleFullscreen();
+    // RANGA_RETRO_ESCONDIDO=1: the window is never shown (the PS3's "Preparar o jogo", which only compiles the game's
+    // code in the background while the player does something else).
+    if (std::getenv("RANGA_RETRO_ESCONDIDO") == nullptr) {
+        ShowWindow(g_window, SW_SHOWNORMAL);
+        SetForegroundWindow(g_window);
+        if (fullscreen) ToggleFullscreen();
+    }
     // RANGA_RETRO_TEXT_TEST=1 opens the keyboard box once, before the game, and logs what was typed: the box tested
     // without a game that asks for text.
     if (std::getenv("RANGA_RETRO_TEXT_TEST") != nullptr) {

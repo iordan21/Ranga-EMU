@@ -2,6 +2,7 @@
 #include "AlphaExtra.hpp"
 #include "Dlss5.hpp"
 #include "Ps3Patches.hpp"
+#include "Ps3Extras.hpp"
 #include "Embed.hpp"
 #include "Idioma.hpp"
 #include "Rooms.hpp"
@@ -618,6 +619,21 @@ void Runner::RunExternal(const std::wstring& root, const Game& game, const Optio
     // is here (Ps3Patches.hpp).
     if (engine.native && game.system == L"PS3" && !game.serial.empty() && Exists(Ps3PatchFile(root)))
         command += L" --option \"rpcs3_patches=" + game.serial + L"|" + Wide(ReadCoreOption(game, "rpcs3_patches_ligados")) + L"\"";
+    // The PS3 kept where it stopped (Ps3Extras.hpp, experimental): saved on closing when chosen, and "Continuar de onde
+    // parei" boots that once (the option is cleared here, so the next "Jogar" starts as usual).
+    if (engine.native && game.system == L"PS3") {
+        // RPCS3 only manages to stop the SPUs where it can save them with its savestate-compatible SPU mode (a little
+        // slower): on only for a game that keeps where it stopped.
+        const bool keep = ReadCoreOption(game, "rpcs3_estado") == "ligado";
+        SetPs3Config(root, "Savestate", {{"Compatible Savestate Mode", keep ? "true" : "false"}});
+        if (keep) command += L" --option \"rpcs3_estado_ao_fechar=ligado\"";
+        const std::string resume = ReadCoreOption(game, "rpcs3_continuar_agora");
+        if (!resume.empty()) {
+            WriteCoreOption(game, "rpcs3_continuar_agora", "");
+            if (Exists(Wide(resume))) command += L" --option \"rpcs3_continuar=" + Wide(resume) + L"\"";
+        }
+        PrunePs3States(root, game.serial);
+    }
     // The console's language is Ranga's (pt, en, ru, es): a game that has it opens in it, as on a console set to it.
     // Ranga Retro answers the cores that ask (RANGA_IDIOMA); the 3DS, PSP and Switch take it as their own option.
     // Consoles whose system has no Portuguese (GameCube, Wii, DS, Dreamcast) stay as they are.

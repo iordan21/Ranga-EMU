@@ -24,6 +24,7 @@
 #include "PadsHid.hpp"
 #include "CachePs3.hpp"
 #include "Ps3Patches.hpp"
+#include "Ps3Extras.hpp"
 #include "SwitchMods.hpp"
 #include "ConsoleTest.hpp"
 
@@ -982,6 +983,10 @@ struct Client {
         if (dlss5Thread.joinable()) dlss5Thread.join();
         if (patchesThread.joinable()) patchesThread.join();
         if (modsThread.joinable()) modsThread.join();
+        if (ps3ToolThread.joinable()) ps3ToolThread.join();
+        if (ps3CompatThread.joinable()) ps3CompatThread.join();
+        // A game being prepared in the background is left to finish by itself (its own process).
+        if (ps3PrepareThread.joinable()) ps3PrepareThread.detach();
         if (cloudThread.joinable()) cloudThread.join();
         if (packageThread.joinable()) packageThread.join();
         if (githubThread.joinable()) githubThread.join();
@@ -4106,6 +4111,7 @@ struct Client {
         if (game.system == L"PSP" && EngineFor(game.system).native) PspOnlineSection(game, label, scale);
         if (game.system == L"3DS" && EngineFor(game.system).native) Room3dsSection(game, label, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3OnlineSection(game, label, labelWidth, scale);
+        if (game.system == L"PS3" && EngineFor(game.system).native) Ps3ToolsSection(game, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3PatchesSection(game, labelWidth, scale);
         if (game.system == L"XBOX" && EngineFor(game.system).native) XboxOnlineSection(game, label, labelWidth, scale);
         if (game.system == L"SWITCH" && EngineFor(game.system).native) ShaderCacheSection(game, label, labelWidth, scale);
@@ -4868,6 +4874,199 @@ struct Client {
             }
         }
         ImGui::PopTextWrapPos();
+    }
+
+    // The PS3 page's tools (Ps3Extras.hpp): how well it runs, preparing it, updates and add-ons, trophies, saves and
+    // where it stopped. What takes long runs on threads of its own; their results come back under ps3Lock.
+    std::wstring ps3For;
+    Ps3Compat ps3Compat;
+    std::vector<Ps3Trophy> ps3Trophies;
+    std::vector<std::wstring> ps3Saves;
+    std::wstring ps3State, ps3Message;
+    std::mutex ps3Lock;
+    std::thread ps3ToolThread, ps3CompatThread, ps3PrepareThread;
+    std::atomic<bool> ps3ToolBusy{false}, ps3Preparing{false};
+    std::wstring ps3PreparingId;
+    std::set<std::wstring> ps3PrepareTried;  // the games prepared by themselves this session (once each)
+
+    void StartPs3Prepare(const Game& game) {
+        if (ps3Preparing) return;
+        if (ps3PrepareThread.joinable()) ps3PrepareThread.join();
+        ps3Preparing = true;
+        ps3PreparingId = game.titleId;
+        ps3PrepareThread = std::thread([this, root = library.Root(), game] {
+            const std::wstring said = PreparePs3Game(root, game);
+            std::lock_guard guard(ps3Lock);
+            if (ps3For == game.titleId) ps3Message = said;
+            ps3Preparing = false;
+        });
+    }
+
+    void Ps3ToolsSection(const Game& game, float labelWidth, float scale) {
+        const std::wstring root = library.Root();
+        const bool running = runner.Busy() && runner.TitleId() == game.titleId;
+        if (ps3For != game.titleId && !ps3ToolBusy) {
+            std::lock_guard guard(ps3Lock);
+            ps3For = game.titleId;
+            ps3Compat = ReadPs3Compat(game);
+            ps3Trophies = Ps3Trophies(root, game);
+            ps3Saves = Ps3Saves(root, game.serial);
+            ps3State = Ps3LatestState(root, game.serial);
+            ps3Message.clear();
+            if (ps3CompatThread.joinable()) ps3CompatThread.join();
+            ps3CompatThread = std::thread([this, game] {
+                const Ps3Compat compat = FetchPs3Compat(game);
+                std::lock_guard guard(ps3Lock);
+                if (ps3For == game.titleId) ps3Compat = compat;
+            });
+            // Prepared by itself the first time its page opens (once a session), in the background at a low priority.
+            if (!Ps3Prepared(game) && !running && !runner.Busy() && ps3PrepareTried.insert(game.titleId).second) StartPs3Prepare(game);
+        }
+        const auto runTool = [&](std::function<std::wstring()> work) {
+            if (ps3ToolThread.joinable()) ps3ToolThread.join();
+            ps3ToolBusy = true;
+            ps3ToolThread = std::thread([this, work, root, game] {
+                const std::wstring said = work();
+                std::lock_guard guard(ps3Lock);
+                if (ps3For == game.titleId) {
+                    ps3Message = said;
+                    ps3Saves = Ps3Saves(root, game.serial);
+                    ps3Trophies = Ps3Trophies(root, game);
+                }
+                ps3ToolBusy = false;
+            });
+        };
+        std::lock_guard guard(ps3Lock);
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::Separator();
+        // How well it runs.
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+        ImGui::TextUnformatted("Compatibilidade");
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+        const std::string& status = ps3Compat.status;
+        const unsigned tone = status == "Playable" ? kGreen : status == "Ingame" ? kAmber : status.empty() ? kDim : kRed;
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(tone));
+        ImGui::TextUnformatted(Ps3CompatName(status));
+        ImGui::PopStyleColor();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s%s", Idioma::Tr(Ps3CompatText(status)), ps3Compat.date.empty() ? "" : (" (" + Idioma::Format("testado em %s", ps3Compat.date.c_str()) + ")").c_str());
+        ImGui::PopTextWrapPos();
+        // Preparing.
+        ImGui::Dummy(ImVec2(0, 4 * scale));
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+        ImGui::TextUnformatted("Preparar o jogo");
+        ImGui::PopStyleColor();
+        ImGui::SameLine();
+        const bool preparingThis = ps3Preparing && ps3PreparingId == game.titleId;
+        if (preparingThis) ImGui::TextDisabled("preparando em segundo plano...");
+        else if (Ps3Prepared(game)) ImGui::TextDisabled("pronto: abre direto");
+        else ImGui::TextDisabled("ainda não");
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("O código do jogo é compilado para o seu processador uma vez, sem janela, enquanto você faz outra coisa. Assim ele não fica no \"Preparando\" quando você for jogar.");
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::BeginDisabled(ps3Preparing || runner.Busy());
+        if (ImGui::Button(Ps3Prepared(game) ? "Preparar de novo" : "Preparar agora")) StartPs3Prepare(game);
+        ImGui::EndDisabled();
+        // Updates and add-ons, saves, trophies' and saves' folders.
+        ImGui::Dummy(ImVec2(0, 4 * scale));
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+        ImGui::TextUnformatted("Atualizações, DLC e saves");
+        ImGui::PopStyleColor();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::BeginDisabled(ps3ToolBusy || running || preparingThis);
+        if (ImGui::Button("Instalar atualização ou DLC (.pkg)")) {
+            std::vector<std::wstring> files = PickFiles(L"Escolha os .pkg (atualizações em ordem, ou DLC)");
+            if (!files.empty()) runTool([root, files] { return InstallPs3Packages(root, files); });
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Trazer um save")) {
+            const std::wstring folder = PickPath(L"Escolha a pasta do save (a que tem o PARAM.SFO)", nullptr, nullptr);
+            if (!folder.empty()) runTool([root, folder] { return ImportPs3Save(root, folder); });
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Abrir a pasta de saves")) {
+            MakeFolders(Ps3SavesFolder(root));
+            ShellExecuteW(window, L"open", Ps3SavesFolder(root).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        }
+        ImGui::EndDisabled();
+        if (ps3ToolBusy) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::TextDisabled("Trabalhando...");
+        }
+        if (!ps3Message.empty()) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", Utf8(ps3Message).c_str());
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::SetCursorPosX(labelWidth);
+        if (ps3Saves.empty()) ImGui::TextDisabled("Nenhum save desse jogo ainda.");
+        else ImGui::TextDisabled("%s", Idioma::Format("Saves desse jogo: %d", static_cast<int>(ps3Saves.size())).c_str());
+        // Where it stopped (experimental): hidden for now. RPCS3 saved Call of Duty Ghosts and booted it back on
+        // 29/11/2026, but the game ran with a black picture (button presses did not bring it back); the core and the
+        // runner keep the support, for when a game shows it working.
+        constexpr bool kShowPs3State = false;
+        if (kShowPs3State) {
+        ImGui::Dummy(ImVec2(0, 4 * scale));
+        ImGui::SetCursorPosX(labelWidth);
+        bool keep = ReadCoreOption(game, "rpcs3_estado") == "ligado";
+        ImGui::BeginDisabled(running);
+        if (ImGui::Checkbox("Guardar onde parei ao fechar (experimental)", &keep)) WriteCoreOption(game, "rpcs3_estado", keep ? "ligado" : "desligado");
+        ImGui::EndDisabled();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Ao fechar, o jogo fica guardado exatamente onde estava, para continuar dali. Fechar demora mais, e em alguns jogos isso falha: "
+                            "salve no próprio jogo também.");
+        ImGui::PopTextWrapPos();
+        if (!ps3State.empty()) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::BeginDisabled(running || runner.Busy() || preparingThis);
+            if (ImGui::Button("Continuar de onde parei")) {
+                WriteCoreOption(game, "rpcs3_continuar_agora", Utf8(ps3State));
+                Game* current = Current();
+                if (current != nullptr && current->titleId == game.titleId) PlayNow(*current);
+            }
+            ImGui::EndDisabled();
+        }
+        }
+        // Trophies.
+        if (!ps3Trophies.empty()) {
+            int won = 0;
+            for (const auto& trophy : ps3Trophies) won += trophy.unlocked ? 1 : 0;
+            ImGui::Dummy(ImVec2(0, 4 * scale));
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+            const bool open = ImGui::TreeNode((Idioma::Format("Troféus: %d de %d", won, static_cast<int>(ps3Trophies.size())) + "###ps3trophies").c_str());
+            ImGui::PopStyleColor();
+            if (open) {
+                for (const auto& trophy : ps3Trophies) {
+                    const unsigned color = trophy.grade == 'P' ? 0x9fc5e8 : trophy.grade == 'G' ? 0xf5c524 : trophy.grade == 'S' ? 0xc0c0c8 : 0xcd7f32;
+                    ImGui::SetCursorPosX(labelWidth + 20 * scale);
+                    ImGui::PushStyleColor(ImGuiCol_Text, Color(trophy.unlocked ? color : kDim));
+                    ImGui::TextUnformatted(trophy.unlocked ? "●" : "○");
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine();
+                    const bool secret = trophy.hidden && !trophy.unlocked;
+                    ImGui::PushStyleColor(ImGuiCol_Text, Color(trophy.unlocked ? kText : kDim));
+                    ImGui::TextUnformatted(secret ? Idioma::Tr("Troféu secreto") : trophy.name.c_str());
+                    ImGui::PopStyleColor();
+                    if (!secret && !trophy.detail.empty()) {
+                        ImGui::SetCursorPosX(labelWidth + 40 * scale);
+                        ImGui::PushTextWrapPos(0);
+                        ImGui::TextDisabled("%s", trophy.detail.c_str());
+                        ImGui::PopTextWrapPos();
+                    }
+                }
+                ImGui::TreePop();
+            }
+        }
     }
 
     void Ps3PatchesSection(const Game& game, float labelWidth, float scale) {
@@ -6320,6 +6519,10 @@ struct Client {
 
     // way: the room that answered; option: the core option it goes in for this run (empty: the game's own address).
     void PlayNow(Game& game, const std::string& way = "", const std::string& option = "") {
+        if (ps3PreparingId == game.titleId && ps3Preparing) {
+            Notify(L"O Ranga ainda está preparando esse jogo para o seu PC. Espere terminar (aparece na página do jogo) e abra de novo.");
+            return;
+        }
         Save();
         RefreshEngines();
         // For the profile: online or not, and what the friends see as being played.
