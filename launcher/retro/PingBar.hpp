@@ -20,6 +20,9 @@ void Start(HWND game, const std::string& target);
 // Each turn of the main loop: friend is the table's own ping in ms (-1 when there is none); the tag is redrawn and moved
 // with the window twice a second.
 void Tick(int friendMs);
+// The room a core plays through told its own ping (RANGA_ENVIRONMENT_SET_ROOM_PING): it wins over the measured one,
+// and the others' pings go beside it. Shows the tag even when Start had no address to measure (a room hosted here).
+void SetRoom(HWND game, int ms, const std::string& others);
 void Stop();
 
 }

@@ -9,6 +9,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
+#include <mutex>
+#include <string>
 #include <thread>
 
 namespace PingBar {
@@ -23,6 +25,20 @@ std::atomic<bool> g_tried{false};
 ULONGLONG g_drawnAt = 0;
 int g_shownMs = -2;
 bool g_shownFriend = false;
+// The room's own report (SetRoom), on the main thread only.
+int g_roomMs = -1;
+std::wstring g_roomOthers, g_shownOthers;
+ULONGLONG g_roomAt = 0;
+
+std::wstring WideText(const std::string& text) {
+    if (text.empty()) return L"";
+    const int size = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    std::wstring out(static_cast<size_t>(size), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size);
+    return out;
+}
+
+bool MakeTag(HWND game);
 
 // One round trip to host: ICMP first; when the host does not answer it (many tunnels and clouds drop it), a TCP
 // connection to port, which comes back accepted or refused after about one round trip. -1 when neither answered.
@@ -124,6 +140,7 @@ LRESULT CALLBACK TagProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam
         SetTextColor(dc, RGB(232, 232, 234));
         std::wstring text = ms < 0 ? std::wstring(g_tried ? L"sem resposta" : L"medindo...") : std::to_wstring(ms) + L" ms";
         if (g_shownFriend && ms >= 0) text += L" (amigo)";
+        if (!g_shownOthers.empty()) text += L"   " + g_shownOthers;
         RECT place{h + 4 * (h / 5) + h / 4, 0, all.right - h / 4, h};
         DrawTextW(dc, text.c_str(), -1, &place, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         SelectObject(dc, oldFont);
@@ -134,10 +151,8 @@ LRESULT CALLBACK TagProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-}
-
-void Start(HWND game, const std::string& target) {
-    if (game == nullptr || target.empty() || g_tag != nullptr) return;
+bool MakeTag(HWND game) {
+    if (g_tag != nullptr) return true;
     g_game = game;
     WNDCLASSW type{};
     type.lpfnWndProc = TagProc;
@@ -148,10 +163,25 @@ void Start(HWND game, const std::string& target) {
     // Owned by the game window: above it, below anything else; clicks go through to the game.
     g_tag = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, type.lpszClassName, L"", WS_POPUP, 0, 0, 1, 1, game, nullptr,
                             type.hInstance, nullptr);
-    if (g_tag == nullptr) return;
+    if (g_tag == nullptr) return false;
     SetLayeredWindowAttributes(g_tag, 0, 215, LWA_ALPHA);
+    return true;
+}
+
+}
+
+void Start(HWND game, const std::string& target) {
+    if (game == nullptr || target.empty() || g_thread.joinable()) return;
+    if (!MakeTag(game)) return;
     g_stop = false;
     g_thread = std::thread(Measuring, target);
+}
+
+void SetRoom(HWND game, int ms, const std::string& others) {
+    if (game == nullptr || !MakeTag(game)) return;
+    g_roomMs = ms;
+    g_roomOthers = WideText(others);
+    g_roomAt = GetTickCount64();
 }
 
 void Tick(int friendMs) {
@@ -169,14 +199,18 @@ void Tick(int friendMs) {
     POINT corner{0, 0};
     ClientToScreen(g_game, &corner);
     const int h = std::max(22, static_cast<int>(client.bottom / 30));
-    const int w = h * 6;
+    // Wider when the room's other players are listed beside this PC's ping.
+    const bool roomFresh = g_roomAt != 0 && now - g_roomAt < 5000;
+    const int w = h * 6 + (roomFresh && !g_roomOthers.empty() ? static_cast<int>(g_roomOthers.size()) * h * 9 / 20 : 0);
     const int margin = h / 2;
     SetWindowPos(g_tag, nullptr, corner.x + margin, corner.y + margin, w, h, SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW);
     const bool useFriend = friendMs >= 0;
-    const int ms = useFriend ? friendMs : g_serverMs.load();
-    if (ms != g_shownMs || useFriend != g_shownFriend) {
+    const int ms = useFriend ? friendMs : roomFresh && g_roomMs >= 0 ? g_roomMs : g_serverMs.load();
+    const std::wstring others = roomFresh ? g_roomOthers : L"";
+    if (ms != g_shownMs || useFriend != g_shownFriend || others != g_shownOthers) {
         g_shownMs = ms;
         g_shownFriend = useFriend;
+        g_shownOthers = others;
         InvalidateRect(g_tag, nullptr, FALSE);
     }
 }

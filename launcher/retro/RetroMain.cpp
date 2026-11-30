@@ -621,6 +621,12 @@ bool RETRO_CALLCONV Environment(unsigned command, void* data) {
         case RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE:
             static_cast<retro_rumble_interface*>(data)->set_rumble_state = SetRumble;
             return true;
+        case RANGA_ENVIRONMENT_SET_ROOM_PING: {
+            const auto* room = static_cast<const ranga_room_ping*>(data);
+            if (room == nullptr) return false;
+            PingBar::SetRoom(g_window, room->ms, room->others != nullptr ? room->others : "");
+            return true;
+        }
         case RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE: {
             auto* sensors = static_cast<retro_sensor_interface*>(data);
             sensors->set_sensor_state = SetSensorState;
@@ -3092,6 +3098,16 @@ int RetroMain(int argc, wchar_t** argv) {
     // 14/11/2026, after everything was saved: the process ends here instead, as Windows frees all of it anyway.
     if (const char* layers = std::getenv("VK_INSTANCE_LAYERS"); g_hwVulkan && layers != nullptr && *layers != '\0') {
         Log("[retro] fim (DLSS 5: sem desmontar o Vulkan)\n");
+        std::fflush(nullptr);
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    // A core that drew in the window by itself (the Switch's) leaves the heap it shares with this program broken now and
+    // then as its network goes down (a room joined, 30/11/2026): SDL_Quit then crashed freeing the sound and the pads.
+    // Its game is saved and the core gone: the process ends here, and Windows releases the pads and the sound.
+    if (g_coreDraws) {
+        for (int port = 0; port < kPorts; ++port)
+            if (g_pads[port] != nullptr) SDL_GameControllerRumble(g_pads[port], 0, 0, 0);
+        Log("[retro] fim\n");
         std::fflush(nullptr);
         TerminateProcess(GetCurrentProcess(), 0);
     }

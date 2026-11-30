@@ -169,7 +169,12 @@ LONG WINAPI LastChance(EXCEPTION_POINTERS* info) {
 // A broken heap is reported as an exception no core handles and that Windows then ends the process for, often
 // without reaching the last-chance handler: caught here, on the way, and passed on untouched.
 LONG WINAPI Vectored(EXCEPTION_POINTERS* info) {
-    if (info->ExceptionRecord->ExceptionCode == static_cast<DWORD>(0xC0000374)) Capture(info);
+    if (info->ExceptionRecord->ExceptionCode == static_cast<DWORD>(0xC0000374)) {
+        Capture(info);
+        // Ended here, with the crash's code: passed on, Windows' error reporting kept the process open for minutes
+        // (30/11/2026) and Ranga waited for a game that had already gone.
+        TerminateProcess(GetCurrentProcess(), 0xC0000374);
+    }
     return EXCEPTION_CONTINUE_SEARCH;
 }
 

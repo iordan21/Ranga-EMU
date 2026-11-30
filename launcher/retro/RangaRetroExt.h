@@ -20,3 +20,12 @@ struct ranga_text_request {
     unsigned result_size;
     int accepted;        // 1 confirmed, 0 cancelled
 };
+
+// ranga_room_ping*: the room a core plays online through (the Switch's), for the ping tag (PingBar.hpp): this PC's round
+// trip to the room server, measured by the core's own connection, and the other players' as they told it.
+#define RANGA_ENVIRONMENT_SET_ROOM_PING (RETRO_ENVIRONMENT_PRIVATE | 0x5244)
+
+struct ranga_room_ping {
+    int ms;             // this PC's round trip to the room, -1 when not in one
+    const char* others; // "Ana 40 ms · Beto 85 ms", UTF-8; may be empty
+};
