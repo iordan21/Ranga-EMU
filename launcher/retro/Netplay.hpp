@@ -12,6 +12,8 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace Netplay {
 
@@ -27,6 +29,15 @@ struct Hooks {
     bool (*loadState)(const void*, size_t) = nullptr;
     void (*log)(const char* format, ...) = nullptr;
     void (*message)(const std::wstring& text) = nullptr;
+    // The seat this player got (0 runs the game for the table), before anything else from the table is handled.
+    void (*seated)(int slot) = nullptr;
+    // What the state checks compare, when not the whole state: the game's memory, for a core whose state also holds
+    // what differs from PC to PC without changing the game (the PS2's: the picture the graphics card drew).
+    const void* (*checkData)(size_t* size) = nullptr;
+    // The core options every player must share for the games to run the same (what the emulation and the controls do,
+    // not how the picture looks): the host's go to whoever joins, before its state, and they take them.
+    std::vector<std::pair<std::string, std::string>> (*sharedOptions)() = nullptr;
+    void (*takeOptions)(const std::vector<std::pair<std::string, std::string>>& options) = nullptr;
 };
 
 // Connects to the table server at address ("host:port"; no port is the usual 24873) and sits at the table of game.
@@ -36,6 +47,9 @@ struct Hooks {
 // title: the game's name, for the server's list of who plays what (a server from before it skips it).
 bool Start(const std::string& address, const std::string& game, const std::string& name, int delay, const Hooks& hooks, const std::string& title = "");
 bool Active();
+// Not at the table yet (connecting, or a friend waiting for the host's game): the game runs on its own meanwhile, which
+// also gets the core going far enough to take a state (the PS2's picture starts with its first frame).
+bool WaitingForState();
 // Whether this player runs the game for the table (slot 0): its saves are its own; the others' are left alone.
 bool Hosting();
 // Moves what the network has: sends what is queued and handles what arrived. Called on every turn of the main loop.

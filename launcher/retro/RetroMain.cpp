@@ -463,10 +463,74 @@ float RETRO_CALLCONV SensorInput(unsigned port, unsigned id) {
 
 // ------------------------------------------------------------------------------------------------------- environment
 
-// The PS2's widescreen codes (PCSX2's cheats_ws, which Ranga puts in pcsx2\cheats_ws and, for a game with no cheats of
-// the player's, in pcsx2\cheats): when the core loads one, the game draws for 16:9, and the picture follows.
-bool g_ps2Widescreen = false;
+// The PS2's cheats. The core reads one file per game, pcsx2\cheats\<CRC>.pnach, right after it logs the game's CRC
+// ("Game CRC = 0x644CFD03") and on the same thread, so Ranga Retro writes that file at that moment: the widescreen
+// code (PCSX2's cheats_ws, which Ranga keeps in pcsx2\cheats_ws) when the widescreen is on, then the player's own codes
+// (pcsx2\cheats-proprios, from the game's page). With none, the file goes away. With the widescreen code in, the
+// picture goes to 16:9.
+bool g_ps2 = false, g_ps2Widescreen = false;
+// The cheats file this game opened with (FNV-1a of what ComposePs2Cheats wrote; 0 for none): the online table compares
+// it, as codes that write the PS2's memory have to be the same on every PC.
+uint32_t g_ps2Cheats = 0;
 float g_forcedAspect = 0;
+void PersistOption(const std::string& key, const std::string& value);
+
+// The PS2 options that stay each player's at an online table: the picture, the sound and this PC's own files. The rest
+// is the host's (Netplay's sharedOptions); the BIOS goes apart (a file each PC has under its own name).
+bool Ps2OwnOption(const std::string& key) {
+    static const char* const keys[] = {"pcsx2_renderer", "pcsx2_upscale_multiplier", "pcsx2_native_scaling",
+        "pcsx2_deinterlace_mode", "pcsx2_texture_filtering", "pcsx2_trilinear_filtering", "pcsx2_anisotropic_filtering",
+        "pcsx2_dithering", "pcsx2_blending_accuracy", "pcsx2_pcrtc_antiblur", "pcsx2_pcrtc_screen_offsets",
+        "pcsx2_vr_mode", "pcsx2_vr_depth", "pcsx2_sw_renderer_threads", "pcsx2_disable_shader_cache",
+        "pcsx2_enable_rumble1", "pcsx2_enable_rumble2", "pcsx2_netplay_memcards", "pcsx2_shared_memory_cards",
+        "pcsx2_usb_camera", "pcsx2_bios"};
+    if (key.rfind("pcsx2_", 0) != 0 || key.rfind("pcsx2_pgs_", 0) == 0 || key.rfind("pcsx2_dev9_", 0) == 0) return true;
+    return std::find(std::begin(keys), std::end(keys), key) != std::end(keys);
+}
+
+void ComposePs2Cheats(const std::string& crc) {
+    const std::wstring pcsx2 = Wide(g.systemDir) + L"\\pcsx2", name = Wide(crc) + L".pnach";
+    const std::wstring target = pcsx2 + L"\\cheats\\" + name, wsPath = pcsx2 + L"\\cheats_ws\\" + name;
+    const std::wstring ownFolder = pcsx2 + L"\\cheats-proprios", ownPath = ownFolder + L"\\" + name;
+    const auto ws = ReadFile(wsPath);
+    auto own = ReadFile(ownPath);
+    // A file the player put in pcsx2\cheats by hand before (not the widescreen copy Ranga used to leave there, nor one
+    // this function wrote, which starts with kMark) is theirs: it moves to their own codes instead of being overwritten.
+    static const std::string kMark = "// Ranga: montado ao abrir o jogo (tela larga + pcsx2\\cheats-proprios); mude os cheats na página do jogo\n";
+    if (own.empty()) {
+        const auto old = ReadFile(target);
+        const bool ours = old.size() >= kMark.size() && std::memcmp(old.data(), kMark.data(), kMark.size()) == 0;
+        if (!old.empty() && old != ws && !ours) {
+            CreateDirectoryW(ownFolder.c_str(), nullptr);
+            WriteFile(ownPath, old.data(), old.size());
+            own = old;
+            Log("[retro] cheats: %s.pnach que estava em pcsx2\\cheats foi guardado como cheats seus\n", crc.c_str());
+        }
+    }
+    std::vector<unsigned char> body;
+    if (g_ps2Widescreen && !ws.empty()) {
+        body = ws;
+        body.push_back('\n');
+        g_forcedAspect = 16.0f / 9.0f;
+        Log("[retro] tela larga: código %s.pnach, imagem em 16:9\n", crc.c_str());
+    }
+    if (!own.empty()) {
+        body.insert(body.end(), own.begin(), own.end());
+        body.push_back('\n');
+        Log("[retro] cheats seus: %s.pnach\n", crc.c_str());
+    }
+    CreateDirectoryW((pcsx2 + L"\\cheats").c_str(), nullptr);
+    g_ps2Cheats = 0;
+    if (!body.empty()) {
+        g_ps2Cheats = 2166136261u;
+        for (const unsigned char c : body) g_ps2Cheats = (g_ps2Cheats ^ c) * 16777619u;
+    }
+    if (body.empty()) DeleteFileW(target.c_str());
+    else {
+        body.insert(body.begin(), kMark.begin(), kMark.end());
+        WriteFile(target, body.data(), body.size());
+    }
+}
 
 void RETRO_CALLCONV CoreLog(retro_log_level level, const char* format, ...) {
     static const char* names[] = {"debug", "info", "aviso", "erro"};
@@ -476,15 +540,39 @@ void RETRO_CALLCONV CoreLog(retro_log_level level, const char* format, ...) {
     va_start(args, format);
     std::vsnprintf(text, sizeof(text), format, args);
     va_end(args);
-    // "Found Cheats file: '644CFD03.pnach'": one of the widescreen codes is this game's.
-    if (g_ps2Widescreen && g_forcedAspect == 0) {
-        if (const char* found = std::strstr(text, "Found Cheats file: '"); found != nullptr) {
-            std::string name = found + 20;
-            name = name.substr(0, name.find('\''));
-            const std::wstring ws = Wide(g.systemDir) + L"\\pcsx2\\cheats_ws\\" + Wide(name);
-            if (GetFileAttributesW(ws.c_str()) != INVALID_FILE_ATTRIBUTES) {
-                g_forcedAspect = 16.0f / 9.0f;
-                Log("[retro] tela larga: código %s, imagem em 16:9\n", name.c_str());
+    if (g_ps2) {
+        // "ELF (cdrom0:\SCUS_973.30;1) Game CRC = 0x644CFD03": the cheats go in before the core looks for them, and the
+        // game's page learns the CRC (where the player's own codes go).
+        if (const char* found = std::strstr(text, "Game CRC = 0x"); found != nullptr) {
+            std::string crc(found + 13, 0);
+            for (const char* c = found + 13; crc.size() < 8 && std::isxdigit(static_cast<unsigned char>(*c)); ++c)
+                crc += static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+            if (crc.size() == 8) {
+                ComposePs2Cheats(crc);
+                const auto known = g.overrides.find("ranga_ps2_crc");
+                if (known == g.overrides.end() || known->second != crc) {
+                    g.overrides["ranga_ps2_crc"] = crc;
+                    PersistOption("ranga_ps2_crc", crc);
+                }
+            }
+        }
+        // "60fps patch applied (needs 180% EE cyclerate)": that 60 FPS code only runs with the PS2's processor sped up.
+        // Unless the player picked a speed, it goes up now (if the core takes it while running) and from the next
+        // opening on (ranga_ps2_ee, which Ranga Retro applies while the 60 FPS is on).
+        if (const char* found = std::strstr(text, "patch applied (needs "); found != nullptr && std::strstr(found, "EE cyclerate") != nullptr) {
+            const int percent = std::atoi(found + 21);
+            const char* value = percent >= 300 ? "300% (Overclock)" : percent >= 180 ? "180% (Overclock)" : percent >= 130 ? "130% (Overclock)" : nullptr;
+            const auto own = g.overrides.find("pcsx2_ee_cycle_rate");
+            const bool chosen = own != g.overrides.end() && own->second != "auto";
+            if (value != nullptr && !chosen) {
+                Log("[retro] 60 FPS: o código pede o processador do PS2 a %d%%; usando %s\n", percent, value);
+                g.options["pcsx2_ee_cycle_rate"] = value;
+                g.optionsChanged = true;
+                const auto known = g.overrides.find("ranga_ps2_ee");
+                if (known == g.overrides.end() || known->second != value) {
+                    g.overrides["ranga_ps2_ee"] = value;
+                    PersistOption("ranga_ps2_ee", value);
+                }
             }
         }
     }
@@ -2479,6 +2567,7 @@ void ApplyCoreDefaults(const std::wstring& corePath, const std::wstring& systemD
         {L"ppsspp", "ppsspp_texture_anisotropic_filtering", {"disabled", "4x", "16x", "16x"}},
         {L"flycast", "reicast_anisotropic_filtering", {"off", "2", "4", "16"}},
         {L"pcsx2", "pcsx2_blending_accuracy", {"Minimum", "Basic", "Basic", "Medium"}},
+        {L"pcsx2", "pcsx2_anisotropic_filtering", {"disabled", "disabled", "16x", "16x"}},
         {L"dolphin", "dolphin_max_anisotropy", {"0", "0", "0", "3"}},
         // Shaders built in the background, the frame drawn without them meanwhile: no stutter the first time an effect
         // shows, which is what a weak PC feels most.
@@ -2626,6 +2715,80 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
     };
     hooks.log = Log;
     hooks.message = [](const std::wstring& text) { ShowMessage(text, 240); };
+    if (g_ps2) {
+        // The PS2's state holds the picture the graphics card drew, a few pixels apart from PC to PC while the games
+        // run the same: the checks compare the PS2's memory (the core's RAM, 32 MB plus the scratchpad).
+        hooks.checkData = [](size_t* size) -> const void* {
+            *size = g.core.memorySize != nullptr ? g.core.memorySize(RETRO_MEMORY_SYSTEM_RAM) : 0;
+            return *size != 0 && g.core.memoryData != nullptr ? g.core.memoryData(RETRO_MEMORY_SYSTEM_RAM) : nullptr;
+        };
+        // The memory cards go in the states (the core's pcsx2_netplay_memcards): whoever joins plays with the host's
+        // cards, in memory only, so a game that reads or writes its save does the same on every PC, and nobody's own
+        // cards change. Every player starts as a host; the seat decides.
+        g.options["pcsx2_netplay_memcards"] = "host";
+        g.optionsChanged = true;
+        // What only changes the picture, the sound's device or this PC's own files stays each player's; the rest (the
+        // processor's speed, the VU and FPU accuracy, the cheats switch, the controls' dead zones and sensitivity, which
+        // the core applies to the buttons that come over the network) is the host's. The BIOS and the cheats file
+        // cannot change with the game running: a difference is said on screen.
+        hooks.sharedOptions = [] {
+            std::vector<std::pair<std::string, std::string>> options;
+            for (const auto& [key, value] : g.options) if (!Ps2OwnOption(key)) options.emplace_back(key, value);
+            if (const auto bios = g.options.find("pcsx2_bios"); bios != g.options.end()) options.emplace_back("ranga:bios", bios->second);
+            options.emplace_back("ranga:cheats", std::to_string(g_ps2Cheats));
+            return options;
+        };
+        hooks.takeOptions = [](const std::vector<std::pair<std::string, std::string>>& options) {
+            std::vector<std::wstring> restart;
+            int taken = 0;
+            for (const auto& [key, value] : options) {
+                if (key == "ranga:bios") {
+                    const auto bios = g.options.find("pcsx2_bios");
+                    if (bios != g.options.end() && bios->second != value) {
+                        Log("[online] BIOS diferente da do anfitrião: %s aqui, %s lá\n", bios->second.c_str(), value.c_str());
+                        restart.push_back(L"BIOS (o anfitrião usa " + Wide(value) + L")");
+                    }
+                    continue;
+                }
+                if (key == "ranga:cheats") {
+                    if (value != std::to_string(g_ps2Cheats)) {
+                        Log("[online] cheats ou tela larga diferentes dos do anfitrião\n");
+                        restart.push_back(L"tela larga e cheats");
+                    }
+                    continue;
+                }
+                if (Ps2OwnOption(key)) continue;
+                const auto mine = g.options.find(key);
+                if (mine != g.options.end() && mine->second == value) continue;
+                const auto info = g.optionInfo.find(key);
+                if (info != g.optionInfo.end() && info->second.description.find("(Restart)") != std::string::npos) {
+                    Log("[online] opção %s: %s aqui, %s no anfitrião (só muda reabrindo o jogo)\n", key.c_str(),
+                        mine != g.options.end() ? mine->second.c_str() : "-", value.c_str());
+                    std::string label = info->second.description;
+                    if (const size_t cut = label.rfind(" > "); cut != std::string::npos) label = label.substr(cut + 3);
+                    if (const size_t cut = label.find(" (Restart)"); cut != std::string::npos) label.resize(cut);
+                    restart.push_back(Wide(label));
+                    continue;
+                }
+                Log("[online] opção do anfitrião: %s = %s\n", key.c_str(), value.c_str());
+                g.options[key] = value;
+                ++taken;
+            }
+            if (taken > 0) g.optionsChanged = true;
+            if (!restart.empty()) {
+                std::wstring text = L"Online: diferente do anfitrião, o jogo pode se separar: ";
+                for (size_t i = 0; i < restart.size(); ++i) text += (i ? L", " : L"") + restart[i];
+                text += L". Deixem igual na página do jogo.";
+                ShowMessage(text, 900);
+            }
+        };
+        hooks.seated = [](int slot) {
+            if (slot == 0) return;
+            g.options["pcsx2_netplay_memcards"] = "guest";
+            g.optionsChanged = true;
+            Log("[online] cartão de memória: o do anfitrião, só na memória (o seu fica como está)\n");
+        };
+    }
     // Players 3 and 4 need their ports too.
     for (unsigned port = 2; port < 4; ++port) g.core.setControllerPort(port, RETRO_DEVICE_JOYPAD);
     Netplay::Start(address, game, option("ranga_online_nome"), delay, hooks, Utf8(title));
@@ -2708,14 +2871,25 @@ int RetroMain(int argc, wchar_t** argv) {
         g.overrides[key] = value;
         Log("[retro] só nesta partida: %s = %s\n", key.c_str(), value.c_str());
     }
-    // The PS2 with widescreen (Ranga's default, the game's page can turn it off): the core's cheats carry the codes.
+    // The PS2: the core's cheats carry the widescreen code (Ranga's default, the game's page can turn it off) and the
+    // player's own codes, both put in place by ComposePs2Cheats; with neither for a game, there is no file to load.
     {
         std::wstring coreName = corePath.substr(corePath.find_last_of(L"\\/") + 1);
         for (auto& character : coreName) character = static_cast<wchar_t>(towlower(character));
-        const auto wide = g.overrides.find("pcsx2_widescreen_hint");
-        if (coreName.rfind(L"pcsx2", 0) == 0 && wide != g.overrides.end() && wide->second.rfind("enabled", 0) == 0) {
-            g_ps2Widescreen = true;
+        if (coreName.rfind(L"pcsx2", 0) == 0) {
+            g_ps2 = true;
+            const auto wide = g.overrides.find("pcsx2_widescreen_hint");
+            g_ps2Widescreen = wide != g.overrides.end() && wide->second.rfind("enabled", 0) == 0;
             g.overrides["pcsx2_enable_cheats"] = "enabled";
+            // The processor speed a 60 FPS code asked for last time (see CoreLog), while the 60 FPS is on and the
+            // player has not picked a speed.
+            const auto fps = g.overrides.find("pcsx2_uncapped_framerate_hint");
+            const auto ee = g.overrides.find("pcsx2_ee_cycle_rate"), asked = g.overrides.find("ranga_ps2_ee");
+            const bool chosen = ee != g.overrides.end() && ee->second != "auto";
+            if (fps != g.overrides.end() && fps->second != "disabled" && fps->second != "auto" && asked != g.overrides.end() && !chosen) {
+                g.overrides["pcsx2_ee_cycle_rate"] = asked->second;
+                Log("[retro] 60 FPS: processador do PS2 a %s, como o código pediu\n", asked->second.c_str());
+            }
         }
     }
     {
@@ -3010,7 +3184,8 @@ int RetroMain(int argc, wchar_t** argv) {
         PingBar::Tick(Netplay::FriendPing());
         ApplyRumble();
         for (int i = 0; i < frames; ++i) {
-            if (Netplay::Active()) {
+            const bool table = Netplay::Active() && !Netplay::WaitingForState();
+            if (table) {
                 Netplay::Send(LocalInput());
                 Netplay::Pump();
                 if (!Netplay::Ready()) {
@@ -3021,7 +3196,7 @@ int RetroMain(int argc, wchar_t** argv) {
             }
             if (g.frameTime.callback != nullptr) g.frameTime.callback(static_cast<retro_usec_t>(1000000.0 / fps));
             g.core.run();
-            Netplay::FrameDone();
+            if (table) Netplay::FrameDone();
             Achievements::Frame();
             ++fpsFrames;
         }

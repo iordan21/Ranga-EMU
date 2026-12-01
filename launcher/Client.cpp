@@ -25,6 +25,7 @@
 #include "CachePs3.hpp"
 #include "Ps3Patches.hpp"
 #include "Ps3Extras.hpp"
+#include "Ps2Patches.hpp"
 #include "SwitchMods.hpp"
 #include "ConsoleTest.hpp"
 
@@ -4111,6 +4112,7 @@ struct Client {
         if (game.system == L"PSP" && EngineFor(game.system).native) PspOnlineSection(game, label, scale);
         if (game.system == L"3DS" && EngineFor(game.system).native) Room3dsSection(game, label, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3OnlineSection(game, label, labelWidth, scale);
+        if (game.system == L"PS2" && EngineFor(game.system).native) Ps2CheatsSection(game, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3ToolsSection(game, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3PatchesSection(game, labelWidth, scale);
         if (game.system == L"XBOX" && EngineFor(game.system).native) XboxOnlineSection(game, label, labelWidth, scale);
@@ -4970,6 +4972,62 @@ struct Client {
             if (ps3For == game.titleId) ps3Message = said;
             ps3Preparing = false;
         });
+    }
+
+    // The PS2 game's own cheats (Ps2Patches.hpp): .pnach files, joined with the widescreen code by Ranga Retro when the
+    // game opens. The CRC comes from the game's options file, where Ranga Retro wrote it the first time it opened.
+    std::wstring ps2CheatMessage;
+    std::wstring ps2CheatFor;
+    void Ps2CheatsSection(const Game& game, float labelWidth, float scale) {
+        const std::wstring root = library.Root();
+        if (ps2CheatFor != game.titleId) {
+            ps2CheatFor = game.titleId;
+            ps2CheatMessage.clear();
+        }
+        const std::string crc = ReadCoreOption(game, "ranga_ps2_crc");
+        const std::wstring own = crc.size() == 8 ? Ps2CheatPath(root, crc) : L"";
+        const bool has = !own.empty() && Exists(own);
+        const bool running = runner.Busy() && runner.TitleId() == game.titleId;
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::Separator();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushStyleColor(ImGuiCol_Text, Color(kText));
+        ImGui::TextUnformatted("Cheats");
+        ImGui::PopStyleColor();
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Códigos .pnach (os do PCSX2), como vida infinita ou 60 FPS. Ficam todos ligados junto com a tela larga e valem quando o jogo abrir de novo.");
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorPosX(labelWidth);
+        if (crc.size() == 8) ImGui::TextDisabled("Código do jogo (CRC): %s", crc.c_str());
+        else ImGui::TextDisabled("Abra o jogo uma vez para o Ranga saber o código (CRC) dele; ou escolha um .pnach que tenha o CRC no nome.");
+        ImGui::SetCursorPosX(labelWidth);
+        ImGui::BeginDisabled(running);
+        if (ImGui::Button("Adicionar cheat (.pnach)")) {
+            const std::wstring path = PickPath(L"Escolha o cheat do PS2", L"Cheat do PS2", L"*.pnach;*.txt");
+            if (!path.empty()) {
+                const std::wstring why = AddPs2Cheat(root, crc, path);
+                ps2CheatMessage = why.empty() ? L"Pronto: " + FileName(path) + L" entrou nos cheats." : why;
+            }
+        }
+        if (has) {
+            ImGui::SameLine();
+            if (ImGui::Button("Abrir o arquivo##ps2cheat")) ShellExecuteW(window, L"open", L"notepad.exe", (L"\"" + own + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
+            ImGui::SameLine();
+            if (ImGui::Button("Tirar os cheats##ps2cheat")) {
+                // Kept aside, not deleted: a .apagado next to it.
+                const std::wstring aside = own + L".apagado";
+                DeleteFileW(aside.c_str());
+                ps2CheatMessage = MoveFileW(own.c_str(), aside.c_str()) ? L"Cheats tirados (guardados como " + FileName(aside) + L")." : L"Não deu para tirar os cheats.";
+            }
+        }
+        ImGui::EndDisabled();
+        if (!ps2CheatMessage.empty()) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", Utf8(ps2CheatMessage).c_str());
+            ImGui::PopTextWrapPos();
+        }
     }
 
     void Ps3ToolsSection(const Game& game, float labelWidth, float scale) {

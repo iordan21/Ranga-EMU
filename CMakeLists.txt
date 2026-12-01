@@ -102,13 +102,15 @@ if(WIN32)
     target_compile_definitions(rcheevos PUBLIC RC_CLIENT_SUPPORTS_HASH RC_DISABLE_LUA)
     # libchdr (3rdparty/libchdr, BSD): .chd discs for the RetroAchievements hash (launcher/retro/ChdReader.cpp).
     set(CHDR_WANT_TESTS OFF CACHE BOOL "" FORCE)
+    # miniz's compressor too: the online tables send the host's state packed with it (launcher/retro/Netplay.cpp).
+    set(MINIZ_DEFLATE_APIS ON CACHE BOOL "" FORCE)
     add_subdirectory(${CMAKE_SOURCE_DIR}/3rdparty/libchdr ${CMAKE_BINARY_DIR}/libchdr EXCLUDE_FROM_ALL)
     add_executable(RangaRetro WIN32 launcher/retro/RetroMain.cpp launcher/retro/VulkanVideo.cpp launcher/retro/Netplay.cpp launcher/retro/Achievements.cpp launcher/retro/ChdReader.cpp launcher/retro/Social.cpp launcher/retro/Queda.cpp launcher/retro/PingBar.cpp launcher/Http.cpp launcher/ControleDb.cpp launcher/retro/retro.rc)
     set_target_properties(RangaRetro PROPERTIES OUTPUT_NAME ranga_retro)
-    target_include_directories(RangaRetro PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/libretro ${CMAKE_SOURCE_DIR}/3rdparty/Vulkan-Headers/include ${CMAKE_SOURCE_DIR}/3rdparty/stb)
+    target_include_directories(RangaRetro PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/libchdr/deps/miniz-3.1.2 ${CMAKE_SOURCE_DIR}/3rdparty/libretro ${CMAKE_SOURCE_DIR}/3rdparty/Vulkan-Headers/include ${CMAKE_SOURCE_DIR}/3rdparty/stb)
     target_compile_definitions(RangaRetro PRIVATE UNICODE _UNICODE)
     target_link_options(RangaRetro PRIVATE -municode -static)
-    target_link_libraries(RangaRetro PRIVATE SDL2-static rcheevos chdr-static d3d11 d3dcompiler dxgi dwmapi gdi32 ws2_32 winhttp iphlpapi)
+    target_link_libraries(RangaRetro PRIVATE SDL2-static rcheevos chdr-static miniz d3d11 d3dcompiler dxgi dwmapi gdi32 ws2_32 winhttp iphlpapi)
     # The table server of online play for the consoles whose cores have none (launcher/net), shipped as toolsanga-sala.exe.
     add_executable(RangaSala launcher/net/RangaSala.cpp)
     set_target_properties(RangaSala PROPERTIES OUTPUT_NAME ranga-sala)

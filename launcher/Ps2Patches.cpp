@@ -35,8 +35,34 @@ bool CodeName(const std::string& name) {
 
 }
 
+std::wstring Ps2CheatsFolder(const std::wstring& root) {
+    return root + L"\\bios\\retroarch\\pcsx2\\cheats-proprios";
+}
+
+std::wstring Ps2CheatPath(const std::wstring& root, const std::string& crc) {
+    return Ps2CheatsFolder(root) + L"\\" + Wide(crc) + L".pnach";
+}
+
+std::wstring AddPs2Cheat(const std::wstring& root, std::string crc, const std::wstring& path) {
+    // A .pnach downloaded for a game is named after its CRC; that name wins when the game never opened yet.
+    const std::string file = Utf8(FileName(path));
+    if (crc.size() != 8 && file.size() == 14 && CodeName(file)) crc = file.substr(0, 8);
+    for (auto& c : crc) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    if (crc.size() != 8) return L"Abra o jogo uma vez antes: o Ranga precisa ver o código (CRC) dele para saber de quem é o cheat.";
+    const std::string body = ReadBytes(path);
+    if (body.empty() || body.size() > 1024 * 1024) return L"Esse arquivo não parece um cheat de PS2 (.pnach).";
+    if (body.find("patch=") == std::string::npos) return L"Esse arquivo não tem nenhuma linha \"patch=\", que é como o PS2 escreve um cheat.";
+    MakeFolders(Ps2CheatsFolder(root));
+    // A second file for the same game goes after the first: both sets of codes stay on.
+    std::string all = ReadBytes(Ps2CheatPath(root, crc));
+    if (!all.empty() && all.back() != '\n') all += "\n";
+    all += "// " + file + "\n" + body;
+    if (!WriteWhole(Ps2CheatPath(root, crc), all)) return L"Não deu para gravar o cheat.";
+    return L"";
+}
+
 std::string EnsurePs2Widescreen(const std::wstring& root) {
-    const std::wstring pcsx2 = root + L"\\bios\\retroarch\\pcsx2", codes = pcsx2 + L"\\cheats_ws", cheats = pcsx2 + L"\\cheats";
+    const std::wstring pcsx2 = root + L"\\bios\\retroarch\\pcsx2", codes = pcsx2 + L"\\cheats_ws";
     const std::wstring done = codes + L"\\.ranga-pronto";
     if (Exists(done)) return "";
     const HttpResult got = HttpRequest("GET", kUrl, "", "", "RangaEmu", 60000);
@@ -58,7 +84,6 @@ std::string EnsurePs2Widescreen(const std::wstring& root) {
     }
     if (end == std::string::npos) return "o pacote não abriu";
     MakeFolders(codes);
-    MakeFolders(cheats);
     const size_t count = u16(end + 10);
     size_t at = u32(end + 16);
     int placed = 0;
@@ -73,10 +98,8 @@ std::string EnsurePs2Widescreen(const std::wstring& root) {
         std::string body;
         if (method == 0) body = zip.substr(data, packed);
         else if (method != 8 || !InflateRaw(zip.substr(data, packed), unpacked, body)) continue;
+        // Only Ranga's copy: Ranga Retro puts a game's code in pcsx2\cheats when that game opens with the widescreen.
         WriteWhole(codes + L"\\" + Wide(name), body);
-        // The player's own cheats for a game stay: the widescreen code goes in only where there is none.
-        const std::wstring own = cheats + L"\\" + Wide(name);
-        if (!Exists(own)) WriteWhole(own, body);
         ++placed;
     }
     if (placed == 0) return "o pacote não tinha códigos";

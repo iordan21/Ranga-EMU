@@ -146,7 +146,7 @@ const std::vector<GraphicsOption> kDreamcast = {
 const std::vector<GraphicsOption> kPs2 = {
     {"Imagem", "pcsx2_upscale_multiplier", "Resolução", {{"auto", "Automático (pela Qualidade)"}, {"1x (Native)", "1x (480p, original)"}, {"2x", "2x (960p)"}, {"4x", "4x (4K, pesado)"}},
      "Vale ao reabrir."},
-    {"Imagem", "pcsx2_anisotropic_filtering", "Filtragem anisotrópica", {{"auto", "Automático (nenhuma)"}, {"disabled", "Nenhuma"}, {"4x", "4x"}, {"16x", "16x"}},
+    {"Imagem", "pcsx2_anisotropic_filtering", "Filtragem anisotrópica", {{"auto", "Automático (16x no Bom e Ótimo)"}, {"disabled", "Nenhuma"}, {"4x", "4x"}, {"16x", "16x"}},
      "Texturas do chão mais nítidas de longe."},
     {"Imagem", "pcsx2_texture_filtering", "Filtro de textura",
      {{"auto", "Automático (como o PS2)"}, {"Bilinear (PS2)", "Como o PS2"}, {"Bilinear (Forced)", "Sempre suave"}, {"Nearest", "Nenhum (pixelado)"}}, "Suavização das texturas."},
@@ -158,6 +158,9 @@ const std::vector<GraphicsOption> kPs2 = {
      "Correções da comunidade para cada jogo, como tirar o borrão ou melhorar sombras. Vale ao reabrir."},
     {"Imagem", "pcsx2_deinterlace_mode", "Entrelaçamento", {{"auto", "Automático"}, {"Off", "Desligado"}, {"Blend TFF", "Misturar"}, {"Adaptive TFF", "Adaptativo"}},
      "Tira o tremor de linhas que alguns jogos têm."},
+    {"Desempenho", "pcsx2_ee_cycle_rate", "Velocidade do processador do PS2",
+     {{"auto", "Automático (sobe quando o 60 FPS pede)"}, {"100% (Normal Speed)", "Normal (100%)"}, {"130% (Overclock)", "130%"}, {"180% (Overclock)", "180%"}, {"300% (Overclock)", "300% (pesado)"}},
+     "Alguns códigos de 60 FPS só funcionam com o processador do PS2 acelerado; no Automático o Ranga usa o que o código pede. Acelerar pesa no PC. Vale ao reabrir."},
     {"Desempenho", "pcsx2_blending_accuracy", "Precisão das transparências",
      {{"auto", "Automático (pela Qualidade)"}, {"Minimum", "Mínima (mais leve)"}, {"Basic", "Básica"}, {"Medium", "Média"}, {"High", "Alta (pesada)"}}, "Mais alta corrige brilhos e sombras, mas pesa."},
     // Off by default: with it on, player 2 of a game without multitap would be on the wrong port.

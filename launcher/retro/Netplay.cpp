@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "../net/RangaNet.hpp"
+#include "miniz.h"
 
 namespace Netplay {
 
@@ -27,6 +28,7 @@ enum Message : uint8_t {
     kDelay,                    // u8 frames: the table's delay, from slot 0 (before its state, to a newcomer)
     kPing,                     // u32 stamp, from slot 0
     kPong,                     // u32 stamp: the ping answered
+    kOptions,                  // u16 n, n x (str key, str value): the host's shared core options, before its state
 };
 
 // The automatic delay: ping once a second, the last few kept per player, and a new delay only after it held a while.
@@ -63,6 +65,8 @@ struct Session {
     uint32_t nextSend = 0;
     std::map<uint32_t, uint32_t> hostChecks, ownChecks;
     ULONGLONG lastAgain = 0, waitingSince = 0, lastSync = 0;
+    // A state that came and did not load (the core was still starting): asked again from this moment on.
+    ULONGLONG askAgainAt = 0;
     Input current;
     // The automatic delay (slot 0 only): each friend's last pings, the delay they point to and since when.
     bool autoDelay = false;
@@ -106,8 +110,8 @@ uint32_t Crc32(const uint8_t* data, size_t size) {
 }
 
 // A save state is mostly zeros (a console's memory early in a game): runs of them go as a count.
-// Pieces: u32 zeros, u32 literal length, the literal bytes.
-std::vector<uint8_t> Pack(const std::vector<uint8_t>& raw) {
+// Pieces: u32 zeros, u32 literal length, the literal bytes. What Ranga sent before 1.9.2, still read.
+std::vector<uint8_t> PackZeros(const std::vector<uint8_t>& raw) {
     std::vector<uint8_t> out;
     out.reserve(raw.size() / 2);
     size_t at = 0;
@@ -131,7 +135,27 @@ std::vector<uint8_t> Pack(const std::vector<uint8_t>& raw) {
     return out;
 }
 
+// The state as zlib data (miniz, its fastest level) after kPacked: a PS2 state (68 MB with its memory cards, whose empty
+// space is 0xFF, not zeros) went as 50 MB in runs of zeros and goes as about a quarter of it, for well under a second
+// of the host's time. A run-of-zeros packing never starts with these bytes: its first count would be 826 million.
+constexpr uint8_t kPacked[4] = {'R', 'Z', 'D', '1'};
+
+std::vector<uint8_t> Pack(const std::vector<uint8_t>& raw) {
+    mz_ulong bound = mz_compressBound(static_cast<mz_ulong>(raw.size()));
+    std::vector<uint8_t> out(sizeof(kPacked) + bound);
+    std::memcpy(out.data(), kPacked, sizeof(kPacked));
+    if (mz_compress2(out.data() + sizeof(kPacked), &bound, raw.data(), static_cast<mz_ulong>(raw.size()), MZ_BEST_SPEED) != MZ_OK)
+        return PackZeros(raw);
+    out.resize(sizeof(kPacked) + bound);
+    return out;
+}
+
 bool Unpack(const uint8_t* data, size_t size, size_t rawSize, std::vector<uint8_t>& raw) {
+    if (size >= sizeof(kPacked) && std::memcmp(data, kPacked, sizeof(kPacked)) == 0) {
+        raw.assign(rawSize, 0);
+        mz_ulong got = static_cast<mz_ulong>(rawSize);
+        return mz_uncompress(raw.data(), &got, data + sizeof(kPacked), static_cast<mz_ulong>(size - sizeof(kPacked))) == MZ_OK && got == rawSize;
+    }
     raw.assign(rawSize, 0);
     size_t at = 0, to = 0;
     while (at + 8 <= size) {
@@ -195,6 +219,18 @@ void SendState() {
         Log("este core não salva estado: o online não tem como começar igual para todos");
         return;
     }
+    // The host loads the state it sends, so every PC goes on from a loaded state. A core with a recompiler (the PS2's)
+    // drops its compiled code on a load and compiles it again from where the state stands; code compiled while running
+    // splits into other blocks and counts cycles a little differently, enough for a PC that did not load to part from
+    // the ones that did within a frame.
+    if (!s->hooks.loadState(raw.data(), size)) Log("o anfitrião não conseguiu carregar o próprio estado");
+    if (s->hooks.sharedOptions != nullptr) {
+        const auto options = s->hooks.sharedOptions();
+        RangaNet::Writer w(kOptions);
+        w.U16(static_cast<uint16_t>(std::min<size_t>(options.size(), 65535)));
+        for (size_t i = 0; i < options.size() && i < 65535; ++i) w.Str(options[i].first).Str(options[i].second);
+        Queue(w.Done());
+    }
     const auto packed = Pack(raw);
     RangaNet::Writer w(kState);
     w.U32(s->frame);
@@ -237,7 +273,8 @@ void TakeState(RangaNet::Reader& r) {
     if (!r.Ok()) return;
     std::vector<uint8_t> raw;
     if (!Unpack(r.Here(), r.Left(), rawSize, raw) || !s->hooks.loadState(raw.data(), raw.size())) {
-        Log("o estado que chegou não carregou");
+        Log("o estado que chegou não carregou: pedindo de novo daqui a pouco");
+        s->askAgainAt = GetTickCount64() + 3500;
         return;
     }
     s->frame = frame;
@@ -261,7 +298,7 @@ void Compare(uint32_t frame) {
     if (host == s->hostChecks.end() || own == s->ownChecks.end()) return;
     if (host->second != own->second && GetTickCount64() - s->lastAgain > 3000) {
         char text[96];
-        std::snprintf(text, sizeof(text), "o jogo saiu igual do anfitrião no quadro %u: pedindo o estado de novo", frame);
+        std::snprintf(text, sizeof(text), "o jogo saiu diferente do anfitrião no quadro %u: pedindo o estado de novo", frame);
         Log(text);
         s->lastAgain = GetTickCount64();
         Queue(RangaNet::Writer(kAgain).Done());
@@ -294,6 +331,7 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
         char text[96];
         std::snprintf(text, sizeof(text), "sentou no lugar %d (jogador %d)", s->slot, s->slot + 1);
         Log(text);
+        if (s->hooks.seated != nullptr) s->hooks.seated(s->slot);
         return;
     }
     if (type == RangaNet::kJoin) {
@@ -348,6 +386,18 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
         }
         case kState:
             if (from == 0 && s->slot != 0) TakeState(r);
+            break;
+        case kOptions:
+            if (from == 0 && s->slot != 0 && s->hooks.takeOptions != nullptr) {
+                std::vector<std::pair<std::string, std::string>> options;
+                const uint16_t n = r.U16();
+                for (uint16_t i = 0; i < n && r.Ok(); ++i) {
+                    std::string key = r.Str();
+                    std::string value = r.Str();
+                    if (r.Ok()) options.emplace_back(std::move(key), std::move(value));
+                }
+                s->hooks.takeOptions(options);
+            }
             break;
         case kCheck: {
             const uint32_t frame = r.U32(), crc = r.U32();
@@ -512,9 +562,15 @@ bool Start(const std::string& address, const std::string& game, const std::strin
 
 bool Active() { return s != nullptr; }
 bool Hosting() { return s != nullptr && s->slot == 0; }
+bool WaitingForState() { return s != nullptr && s->slot != 0 && !s->synced; }
 
 void Pump() {
     if (s == nullptr) return;
+    if (s->askAgainAt != 0 && GetTickCount64() >= s->askAgainAt) {
+        s->askAgainAt = 0;
+        s->lastAgain = GetTickCount64();
+        Queue(RangaNet::Writer(kAgain).Done());
+    }
     for (;;) {
         uint8_t buffer[64 * 1024];
         const int got = recv(s->socket, reinterpret_cast<char*>(buffer), sizeof(buffer), 0);
@@ -595,14 +651,37 @@ void FrameDone() {
     // Before the next frame runs, its state is the one checked, everywhere the same frame.
     bool others = false;
     for (int i = 0; i < kPlayers; ++i) others = others || (i != s->slot && s->present[i]);
-    if (!others || s->frame % kCheckEvery != 0) return;
-    const size_t size = s->hooks.stateSize();
-    std::vector<uint8_t> raw(size);
-    if (size == 0 || !s->hooks.saveState(raw.data(), size)) return;
+    // RANGA_ONLINE_CHECK_EVERY=<frames>: checks more often, to find the first frame two PCs part.
+    static const uint32_t every = [] {
+        const char* text = std::getenv("RANGA_ONLINE_CHECK_EVERY");
+        const long value = text != nullptr ? std::strtol(text, nullptr, 10) : 0;
+        return value > 0 ? static_cast<uint32_t>(value) : kCheckEvery;
+    }();
+    if (!others || s->frame % every != 0) return;
+    std::vector<uint8_t> raw;
+    if (s->hooks.checkData != nullptr) {
+        size_t size = 0;
+        const auto* data = static_cast<const uint8_t*>(s->hooks.checkData(&size));
+        if (data == nullptr || size == 0) return;
+        raw.assign(data, data + size);
+    } else {
+        const size_t size = s->hooks.stateSize();
+        raw.resize(size);
+        if (size == 0 || !s->hooks.saveState(raw.data(), size)) return;
+    }
     const uint32_t crc = Crc32(raw.data(), raw.size());
     // RANGA_ONLINE_DEBUG=1: every check in the log, on every PC, for comparing them side by side.
     static const bool debug = std::getenv("RANGA_ONLINE_DEBUG") != nullptr;
     if (debug) s->hooks.log("[online] verificação do quadro %u: %08x (quadros com botão: j1 %d, j2 %d)\n", s->frame, crc, pressed[0], pressed[1]);
+    // RANGA_ONLINE_DUMP=<folder>: each checked state as <slot>-<frame>.bin, to find which bytes differ between PCs.
+    if (const char* dump = std::getenv("RANGA_ONLINE_DUMP"); dump != nullptr) {
+        char path[512];
+        std::snprintf(path, sizeof(path), "%s\\%d-%u.bin", dump, s->slot, s->frame);
+        if (FILE* file = std::fopen(path, "wb")) {
+            std::fwrite(raw.data(), 1, raw.size(), file);
+            std::fclose(file);
+        }
+    }
     if (s->slot == 0) {
         Queue(RangaNet::Writer(kCheck).U32(s->frame).U32(crc).Done());
     } else {

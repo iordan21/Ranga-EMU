@@ -6995,3 +6995,68 @@ Correções da comunidade para cada jogo, como tirar o borrão ou melhorar sombr
 Community fixes for each game, such as removing blur or improving shadows. Applies on reopening.
 Исправления сообщества для каждой игры, например убрать размытие или улучшить тени. Применяется при перезапуске.
 Correcciones de la comunidad para cada juego, como quitar el desenfoque o mejorar las sombras. Se aplica al reabrir.
+
+Cheats
+Cheats
+Читы
+Trucos
+
+Códigos .pnach (os do PCSX2), como vida infinita ou 60 FPS. Ficam todos ligados junto com a tela larga e valem quando o jogo abrir de novo.
+PCSX2 .pnach codes, like infinite health or 60 FPS. They are all on, together with the widescreen, and take effect the next time the game opens.
+Коды .pnach (как в PCSX2), например бесконечное здоровье или 60 FPS. Все они включены вместе с широким экраном и действуют при следующем запуске игры.
+Códigos .pnach (los de PCSX2), como vida infinita o 60 FPS. Quedan todos activados junto con la pantalla panorámica y valen la próxima vez que se abra el juego.
+
+Código do jogo (CRC): %s
+Game code (CRC): %s
+Код игры (CRC): %s
+Código del juego (CRC): %s
+
+Abra o jogo uma vez para o Ranga saber o código (CRC) dele; ou escolha um .pnach que tenha o CRC no nome.
+Open the game once so Ranga learns its code (CRC); or pick a .pnach with the CRC in its name.
+Запустите игру один раз, чтобы Ranga узнал её код (CRC), или выберите .pnach с CRC в имени.
+Abre el juego una vez para que Ranga sepa su código (CRC), o elige un .pnach que tenga el CRC en el nombre.
+
+Adicionar cheat (.pnach)
+Add cheat (.pnach)
+Добавить чит (.pnach)
+Añadir truco (.pnach)
+
+Abrir o arquivo##ps2cheat
+Open the file##ps2cheat
+Открыть файл##ps2cheat
+Abrir el archivo##ps2cheat
+
+Tirar os cheats##ps2cheat
+Remove the cheats##ps2cheat
+Убрать читы##ps2cheat
+Quitar los trucos##ps2cheat
+
+Automático (16x no Bom e Ótimo)
+Automatic (16x on Good and Great)
+Автоматически (16x на «Хорошо» и «Отлично»)
+Automático (16x en Bueno y Óptimo)
+
+Velocidade do processador do PS2
+PS2 processor speed
+Скорость процессора PS2
+Velocidad del procesador de PS2
+
+Automático (sobe quando o 60 FPS pede)
+Automatic (goes up when the 60 FPS code asks)
+Автоматически (повышается, когда этого просит код 60 FPS)
+Automático (sube cuando el 60 FPS lo pide)
+
+Normal (100%)
+Normal (100%)
+Обычная (100%)
+Normal (100%)
+
+300% (pesado)
+300% (heavy)
+300% (тяжело)
+300% (pesado)
+
+Alguns códigos de 60 FPS só funcionam com o processador do PS2 acelerado; no Automático o Ranga usa o que o código pede. Acelerar pesa no PC. Vale ao reabrir.
+Some 60 FPS codes only work with the PS2 processor sped up; on Automatic, Ranga uses what the code asks for. Speeding up is heavier on the PC. Takes effect on reopening.
+Некоторые коды 60 FPS работают только с ускоренным процессором PS2; в режиме «Автоматически» Ranga ставит то, что просит код. Ускорение нагружает ПК. Действует после перезапуска.
+Algunos códigos de 60 FPS solo funcionan con el procesador de PS2 acelerado; en Automático Ranga usa lo que pide el código. Acelerar pesa en el PC. Vale al volver a abrir.
