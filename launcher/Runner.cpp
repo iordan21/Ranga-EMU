@@ -3,6 +3,7 @@
 #include "Dlss5.hpp"
 #include "Ps3Patches.hpp"
 #include "Ps3Extras.hpp"
+#include "Ps2Patches.hpp"
 #include "Embed.hpp"
 #include "Idioma.hpp"
 #include "Rooms.hpp"
@@ -583,6 +584,11 @@ void Runner::RunExternal(const std::wstring& root, const Game& game, const Optio
         RefreshPs3ConfigDb(root);
         const std::string aniso = ReadCoreOption(game, "rpcs3_anisotropico");
         ApplyPs3RecommendedConfig(root, game.serial, ReadCoreOption(game, "rpcs3_config_recomendada") != "desligado", aniso.empty() || aniso == "auto");
+    }
+    // The PS2's widescreen codes, once (Ps2Patches.hpp); a game opens anyway when they could not come.
+    if (engine.native && game.system == L"PS2" && !Exists(root + L"\\bios\\retroarch\\pcsx2\\cheats_ws\\.ranga-pronto")) {
+        Report(State::Preparing, L"Baixando os códigos de tela larga do PS2 (só na primeira vez)...");
+        if (const std::string why = EnsurePs2Widescreen(root); !why.empty()) WriteTextLine(logs + L"\\launcher.log", L"tela larga do PS2: " + Wide(why));
     }
     if (engine.native && options.beforeStart) {
         Report(State::Preparing, L"Juntando o cache de efeitos dos amigos...");

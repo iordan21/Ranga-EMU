@@ -463,15 +463,33 @@ float RETRO_CALLCONV SensorInput(unsigned port, unsigned id) {
 
 // ------------------------------------------------------------------------------------------------------- environment
 
+// The PS2's widescreen codes (PCSX2's cheats_ws, which Ranga puts in pcsx2\cheats_ws and, for a game with no cheats of
+// the player's, in pcsx2\cheats): when the core loads one, the game draws for 16:9, and the picture follows.
+bool g_ps2Widescreen = false;
+float g_forcedAspect = 0;
+
 void RETRO_CALLCONV CoreLog(retro_log_level level, const char* format, ...) {
     static const char* names[] = {"debug", "info", "aviso", "erro"};
     static const bool debug = std::getenv("RANGA_RETRO_DEBUG") != nullptr;
-    if (level == RETRO_LOG_DEBUG && !debug) return;
-    std::fprintf(stderr, "[core %s] ", names[std::min<int>(level, 3)]);
+    char text[2048];
     va_list args;
     va_start(args, format);
-    std::vfprintf(stderr, format, args);
+    std::vsnprintf(text, sizeof(text), format, args);
     va_end(args);
+    // "Found Cheats file: '644CFD03.pnach'": one of the widescreen codes is this game's.
+    if (g_ps2Widescreen && g_forcedAspect == 0) {
+        if (const char* found = std::strstr(text, "Found Cheats file: '"); found != nullptr) {
+            std::string name = found + 20;
+            name = name.substr(0, name.find('\''));
+            const std::wstring ws = Wide(g.systemDir) + L"\\pcsx2\\cheats_ws\\" + Wide(name);
+            if (GetFileAttributesW(ws.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                g_forcedAspect = 16.0f / 9.0f;
+                Log("[retro] tela larga: código %s, imagem em 16:9\n", name.c_str());
+            }
+        }
+    }
+    if (level == RETRO_LOG_DEBUG && !debug) return;
+    std::fprintf(stderr, "[core %s] %s", names[std::min<int>(level, 3)], text);
     std::fflush(stderr);
 }
 
@@ -2489,6 +2507,13 @@ void ApplyCoreDefaults(const std::wstring& corePath, const std::wstring& systemD
     // first jump (picture still, sound going) at any resolution, MTVU on or off; OpenGL and the software renderer play
     // through it (unattended test, 20/11/2026). A game's options file can still ask for Vulkan.
     if (name.rfind(L"pcsx2", 0) == 0) g.overrides["pcsx2_renderer"] = "OpenGL";
+    // The PS2's community patches (PCSX2's own list in the core): widescreen where a game has one, so the picture fills
+    // a 16:9 screen; and the language unlock, so a game sold with more languages than its region offers (a European
+    // disc with Portuguese) lets them be chosen. The game's options (or its page) can turn either off.
+    if (name.rfind(L"pcsx2", 0) == 0) {
+        g.overrides["pcsx2_widescreen_hint"] = "enabled (16:9)";
+        g.overrides["pcsx2_hint_language_unlock"] = "enabled";
+    }
 }
 
 void ReadOptionsFile(const std::wstring& path) {
@@ -2682,6 +2707,16 @@ int RetroMain(int argc, wchar_t** argv) {
     for (const auto& [key, value] : runOptions) {
         g.overrides[key] = value;
         Log("[retro] só nesta partida: %s = %s\n", key.c_str(), value.c_str());
+    }
+    // The PS2 with widescreen (Ranga's default, the game's page can turn it off): the core's cheats carry the codes.
+    {
+        std::wstring coreName = corePath.substr(corePath.find_last_of(L"\\/") + 1);
+        for (auto& character : coreName) character = static_cast<wchar_t>(towlower(character));
+        const auto wide = g.overrides.find("pcsx2_widescreen_hint");
+        if (coreName.rfind(L"pcsx2", 0) == 0 && wide != g.overrides.end() && wide->second.rfind("enabled", 0) == 0) {
+            g_ps2Widescreen = true;
+            g.overrides["pcsx2_enable_cheats"] = "enabled";
+        }
     }
     {
         const auto pick = [](const char* key, std::initializer_list<const char*> names) {
@@ -3017,7 +3052,7 @@ int RetroMain(int argc, wchar_t** argv) {
         }
         audio.Push(g.audio, g.av.timing.sample_rate);
         g.audio.clear();
-        const float aspect = g.av.geometry.aspect_ratio > 0 ? g.av.geometry.aspect_ratio : 0;
+        const float aspect = g_forcedAspect > 0 ? g_forcedAspect : g.av.geometry.aspect_ratio > 0 ? g.av.geometry.aspect_ratio : 0;
         if (g_coreDraws) {
             // Nothing to present and no swapchain to wait on: the loop keeps the core's rate by the clock instead.
             static auto next = std::chrono::steady_clock::now();

@@ -6960,3 +6960,38 @@ Abrir a pasta do save
 Open the save folder
 Открыть папку сохранения
 Abrir la carpeta de la partida
+
+Automático (16:9 quando o jogo tem)
+Automatic (16:9 when the game has it)
+Автоматически (16:9, если в игре есть)
+Automático (16:9 cuando el juego lo tiene)
+
+Usa os códigos de tela larga que a comunidade fez para cada jogo; nos jogos que não têm, fica como o PS2. Vale ao reabrir.
+Uses the widescreen codes the community made for each game; games without one stay as on the PS2. Applies on reopening.
+Использует широкоэкранные коды, сделанные сообществом для каждой игры; игры без них остаются как на PS2. Применяется при перезапуске.
+Usa los códigos de pantalla ancha que la comunidad hizo para cada juego; en los que no tienen, queda como en la PS2. Se aplica al reabrir.
+
+60 FPS
+60 FPS
+60 FPS
+60 FPS
+
+60 FPS quando o jogo tem código
+60 FPS when the game has a code
+60 FPS, если для игры есть код
+60 FPS cuando el juego tiene código
+
+Jogos que rodam a 30 no PS2 passam a 60, com os códigos da comunidade. Em alguns o jogo pode ficar acelerado ou com defeito; desligue se acontecer. Vale ao reabrir.
+Games that run at 30 on the PS2 go to 60, with the community's codes. In some the game may speed up or glitch; turn it off if that happens. Applies on reopening.
+Игры, идущие на PS2 в 30 кадров, идут в 60 благодаря кодам сообщества. В некоторых игра может ускориться или глючить; тогда выключите. Применяется при перезапуске.
+Los juegos que corren a 30 en la PS2 pasan a 60, con los códigos de la comunidad. En algunos el juego puede acelerarse o fallar; apágalo si pasa. Se aplica al reabrir.
+
+Melhorias do jogo
+Game enhancements
+Улучшения игры
+Mejoras del juego
+
+Correções da comunidade para cada jogo, como tirar o borrão ou melhorar sombras. Vale ao reabrir.
+Community fixes for each game, such as removing blur or improving shadows. Applies on reopening.
+Исправления сообщества для каждой игры, например убрать размытие или улучшить тени. Применяется при перезапуске.
+Correcciones de la comunidad para cada juego, como quitar el desenfoque o mejorar las sombras. Se aplica al reabrir.
