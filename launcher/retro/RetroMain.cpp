@@ -405,6 +405,91 @@ Netplay::Input LocalInput() {
     return input;
 }
 
+// Where the game's picture sits in the window (client pixels), noted by whichever path drew the last frame: the mouse
+// over it is the touch screen's finger (3DS, DS) and the core's mouse.
+std::atomic<int> g_shownX{0}, g_shownY{0}, g_shownW{0}, g_shownH{0};
+// A core asked for the pointer or the mouse: the cursor then stays visible in full screen while it moves (SyncCursor).
+std::atomic<bool> g_wantsPointer{false};
+
+void NoteShownFrame(float x, float y, float w, float h) {
+    g_shownX = static_cast<int>(x);
+    g_shownY = static_cast<int>(y);
+    g_shownW = static_cast<int>(w);
+    g_shownH = static_cast<int>(h);
+}
+
+// The picture fitted to the window with its aspect, centred: the GL and Vulkan paths draw it so.
+void NoteCentredFrame(unsigned frameWidth, unsigned frameHeight, float aspect) {
+    RECT client{};
+    if (g_window == nullptr || !GetClientRect(g_window, &client) || frameWidth == 0 || frameHeight == 0) return;
+    if (aspect <= 0) aspect = static_cast<float>(frameWidth) / static_cast<float>(frameHeight);
+    float w = static_cast<float>(client.right), h = w / aspect;
+    if (h > static_cast<float>(client.bottom)) {
+        h = static_cast<float>(client.bottom);
+        w = h * aspect;
+    }
+    NoteShownFrame((static_cast<float>(client.right) - w) / 2, (static_cast<float>(client.bottom) - h) / 2, w, h);
+}
+
+// The libretro pointer: the cursor over the picture, -0x7fff to 0x7fff on each side, pressed with the left button.
+int16_t PointerState(unsigned id) {
+    g_wantsPointer = true;
+    POINT cursor{};
+    const int w = g_shownW, h = g_shownH;
+    if (g_scripted || g_window == nullptr || w <= 0 || h <= 0 || !GetCursorPos(&cursor) || !ScreenToClient(g_window, &cursor)) {
+        return id == RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN ? 1 : 0;
+    }
+    const int x = cursor.x - g_shownX, y = cursor.y - g_shownY;
+    const bool inside = x >= 0 && y >= 0 && x < w && y < h;
+    switch (id) {
+        case RETRO_DEVICE_ID_POINTER_X:
+            return static_cast<int16_t>(std::clamp(x * 0xfffe / std::max(1, w - 1) - 0x7fff, -0x7fff, 0x7fff));
+        case RETRO_DEVICE_ID_POINTER_Y:
+            return static_cast<int16_t>(std::clamp(y * 0xfffe / std::max(1, h - 1) - 0x7fff, -0x7fff, 0x7fff));
+        case RETRO_DEVICE_ID_POINTER_PRESSED: {
+            const bool pressed = inside && GetForegroundWindow() == g_window && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+            // RANGA_RETRO_DEBUG=1: each touch where it lands on the picture, from 0 to 1 on each side.
+            static bool was = false;
+            static const bool debug = std::getenv("RANGA_RETRO_DEBUG") != nullptr;
+            if (debug && pressed && !was) Log("[retro] toque em %.3f, %.3f da imagem\n", x / double(w), y / double(h));
+            was = pressed;
+            return pressed;
+        }
+        case RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN:
+            return !inside;
+        case RETRO_DEVICE_ID_POINTER_COUNT:
+            return inside ? 1 : 0;
+    }
+    return 0;
+}
+
+// The libretro mouse: buttons while the window is in front, and how far it moved since the core last asked.
+int16_t MouseState(unsigned id) {
+    g_wantsPointer = true;
+    if (g_scripted || GetForegroundWindow() != g_window) return 0;
+    static POINT last{};
+    static bool known = false;
+    POINT now{};
+    GetCursorPos(&now);
+    switch (id) {
+        case RETRO_DEVICE_ID_MOUSE_X:
+        case RETRO_DEVICE_ID_MOUSE_Y: {
+            if (!known) {
+                last = now;
+                known = true;
+            }
+            const int moved = id == RETRO_DEVICE_ID_MOUSE_X ? now.x - last.x : now.y - last.y;
+            if (id == RETRO_DEVICE_ID_MOUSE_X) last.x = now.x;
+            else last.y = now.y;
+            return static_cast<int16_t>(std::clamp(moved, -0x7fff, 0x7fff));
+        }
+        case RETRO_DEVICE_ID_MOUSE_LEFT: return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+        case RETRO_DEVICE_ID_MOUSE_RIGHT: return (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+        case RETRO_DEVICE_ID_MOUSE_MIDDLE: return (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
+    }
+    return 0;
+}
+
 int16_t RETRO_CALLCONV InputState(unsigned port, unsigned device, unsigned index, unsigned id) {
     // RANGA_RETRO_DEBUG=1: each kind of question the core asks about the controls, once.
     static const bool debug = std::getenv("RANGA_RETRO_DEBUG") != nullptr;
@@ -440,6 +525,11 @@ int16_t RETRO_CALLCONV InputState(unsigned port, unsigned device, unsigned index
             return PadButton(static_cast<int>(port), id);
         case RETRO_DEVICE_ANALOG:
             return PadAnalog(static_cast<int>(port), index, id);
+        // The PC has one mouse: player 1's.
+        case RETRO_DEVICE_POINTER:
+            return port == 0 ? PointerState(id) : 0;
+        case RETRO_DEVICE_MOUSE:
+            return port == 0 ? MouseState(id) : 0;
     }
     return 0;
 }
@@ -1199,6 +1289,7 @@ public:
                 height = windowHeight;
             }
             const D3D11_VIEWPORT viewport{(windowWidth - width) / 2, (windowHeight - height) / 2, width, height, 0, 1};
+            NoteShownFrame(viewport.TopLeftX, viewport.TopLeftY, width, height);
             const float values[8] = {static_cast<float>(textureWidth), static_cast<float>(textureHeight), static_cast<float>(frameWidth), static_cast<float>(frameHeight),
                                      width / static_cast<float>(frameWidth), height / static_cast<float>(frameHeight), static_cast<float>(g_screenFilter), 0};
             context->UpdateSubresource(constants, 0, nullptr, values, 0, 0);
@@ -1476,7 +1567,26 @@ void ToggleFullscreen() {
         SetWindowPos(g_window, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
     }
     g_fullscreen = !g_fullscreen;
-    ShowCursor(g_fullscreen ? FALSE : TRUE);
+}
+
+// The cursor shows in a window, and hides in full screen; with a core that reads the mouse (the 3DS's and the DS's
+// touch screen), it comes back in full screen while it moves or presses, and hides again after 3 s still. Called each
+// frame from the main loop, the window's thread (ShowCursor counts per thread).
+void SyncCursor() {
+    static bool shown = true;
+    static POINT last{};
+    static ULONGLONG movedAt = 0;
+    POINT now{};
+    GetCursorPos(&now);
+    if (now.x != last.x || now.y != last.y || (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) {
+        last = now;
+        movedAt = GetTickCount64();
+    }
+    const bool want = !g_fullscreen || (g_wantsPointer && GetTickCount64() - movedAt < 3000);
+    if (want != shown) {
+        ShowCursor(want ? TRUE : FALSE);
+        shown = want;
+    }
 }
 
 int g_hotkey = 0;
@@ -3257,6 +3367,7 @@ int RetroMain(int argc, wchar_t** argv) {
                 statsAt = GetTickCount64();
             }
         }
+        SyncCursor();
         audio.Push(g.audio, g.av.timing.sample_rate);
         g.audio.clear();
         const float aspect = g_forcedAspect > 0 ? g_forcedAspect : g.av.geometry.aspect_ratio > 0 ? g.av.geometry.aspect_ratio : 0;
@@ -3270,10 +3381,12 @@ int RetroMain(int argc, wchar_t** argv) {
         } else if (g_hwVulkan) {
             g.frameNew = false;
             RetroVulkan::Present(g_window, g_hwFrameWidth, g_hwFrameHeight, aspect);
+            NoteCentredFrame(g_hwFrameWidth, g_hwFrameHeight, aspect);
         } else if (g_hwActive) {
             glVideo.Size(g.av.geometry.max_width, g.av.geometry.max_height);
             g.frameNew = false;
             glVideo.Present(g_hwFrameWidth, g_hwFrameHeight, aspect);
+            NoteCentredFrame(g_hwFrameWidth, g_hwFrameHeight, aspect);
         } else {
             if (g.frameNew) {
                 video.Upload(g.frame, g.frameWidth, g.frameHeight);

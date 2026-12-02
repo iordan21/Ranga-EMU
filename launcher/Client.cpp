@@ -4007,7 +4007,16 @@ struct Client {
         const float labelWidth = 150 * scale, fieldWidth = 260 * scale;
         auto label = [&](const char* text) {
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(text);
+            // A label wider than its column ("Velocidade do processador do PS2") breaks into lines instead of going
+            // under the field beside it, which hid its end.
+            const float room = labelWidth - 10 * scale;
+            if (ImGui::CalcTextSize(text).x > room) {
+                ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + room);
+                ImGui::TextUnformatted(text);
+                ImGui::PopTextWrapPos();
+            } else {
+                ImGui::TextUnformatted(text);
+            }
             ImGui::SameLine(labelWidth);
             ImGui::SetNextItemWidth(fieldWidth);
         };
