@@ -222,16 +222,20 @@ bool Key(int virtualKey) { return (GetAsyncKeyState(virtualKey) & 0x8000) != 0; 
 
 // RANGA_RETRO_PAD_SCRIPT="4000:A,6500:DOWN": player 1's buttons pressed by the clock (milliseconds since the program
 // started, 200 ms each), so a test drives a game or a console's menu without the real keyboard or a window in front.
-// Names: A B X Y UP DOWN LEFT RIGHT START SELECT L R. "4000:P3:A" presses it for player 3 (P1 to P4).
+// Names: A B X Y UP DOWN LEFT RIGHT START SELECT L R L2 R2 L3 R3, and the sticks pushed all the way: LUP LDOWN LLEFT
+// LRIGHT (left), RUP RDOWN RLEFT RRIGHT (right). "4000:P3:A" presses it for player 3 (P1 to P4); "4000+3000:LUP"
+// holds it for 3000 ms instead of 200 (walking in a 3D game).
 const ULONGLONG g_started = GetTickCount64();
 // With a script, it alone plays: a real pad or keyboard in use meanwhile would change what the test sees.
 bool g_scripted = false;
 struct ScriptStep {
     ULONGLONG at;
-    unsigned button;
+    unsigned button;  // a RetroPad button, or 100 + stick axis (0 left X, 1 left Y, 2 right X, 3 right Y)
     int port;
+    ULONGLONG length;
+    int16_t push;  // for a stick: where it is pushed to
 };
-bool ScriptedButton(int port, unsigned id) {
+const std::vector<ScriptStep>& Script() {
     static const std::vector<ScriptStep> script = [] {
         std::vector<ScriptStep> steps;
         const char* text = std::getenv("RANGA_RETRO_PAD_SCRIPT");
@@ -241,6 +245,12 @@ bool ScriptedButton(int port, unsigned id) {
             {"Y", RETRO_DEVICE_ID_JOYPAD_Y}, {"UP", RETRO_DEVICE_ID_JOYPAD_UP}, {"DOWN", RETRO_DEVICE_ID_JOYPAD_DOWN},
             {"LEFT", RETRO_DEVICE_ID_JOYPAD_LEFT}, {"RIGHT", RETRO_DEVICE_ID_JOYPAD_RIGHT}, {"START", RETRO_DEVICE_ID_JOYPAD_START},
             {"SELECT", RETRO_DEVICE_ID_JOYPAD_SELECT}, {"L", RETRO_DEVICE_ID_JOYPAD_L}, {"R", RETRO_DEVICE_ID_JOYPAD_R},
+            {"L2", RETRO_DEVICE_ID_JOYPAD_L2}, {"R2", RETRO_DEVICE_ID_JOYPAD_R2}, {"L3", RETRO_DEVICE_ID_JOYPAD_L3},
+            {"R3", RETRO_DEVICE_ID_JOYPAD_R3},
+        };
+        static const struct { const char* name; unsigned axis; int16_t push; } sticks[] = {
+            {"LLEFT", 0, -0x7fff}, {"LRIGHT", 0, 0x7fff}, {"LUP", 1, -0x7fff}, {"LDOWN", 1, 0x7fff},
+            {"RLEFT", 2, -0x7fff}, {"RRIGHT", 2, 0x7fff}, {"RUP", 3, -0x7fff}, {"RDOWN", 3, 0x7fff},
         };
         std::string all = text;
         for (size_t at = 0; at < all.size();) {
@@ -256,18 +266,35 @@ bool ScriptedButton(int port, unsigned id) {
                 player = rest[1] - '1';
                 rest = rest.substr(3);
             }
+            char* after = nullptr;
+            const ULONGLONG when = std::strtoull(step.c_str(), &after, 10);
+            const ULONGLONG length = after != nullptr && *after == '+' ? std::strtoull(after + 1, nullptr, 10) : 200;
             for (const auto& [name, button] : names) {
-                if (rest == name) steps.push_back({std::strtoull(step.c_str(), nullptr, 10), button, player});
+                if (rest == name) steps.push_back({when, button, player, length, 0});
+            }
+            for (const auto& stick : sticks) {
+                if (rest == stick.name) steps.push_back({when, 100 + stick.axis, player, length, stick.push});
             }
         }
         return steps;
     }();
+    return script;
+}
+bool ScriptedButton(int port, unsigned id) {
     const ULONGLONG now = GetTickCount64() - g_started;
-    g_scripted = !script.empty();
-    for (const ScriptStep& step : script) {
-        if (step.port == port && step.button == id && now >= step.at && now < step.at + 200) return true;
+    g_scripted = !Script().empty();
+    for (const ScriptStep& step : Script()) {
+        if (step.port == port && step.button == id && now >= step.at && now < step.at + step.length) return true;
     }
     return false;
+}
+// Where the script has a stick (axis 0 left X, 1 left Y, 2 right X, 3 right Y) right now; centered when it says nothing.
+int16_t ScriptedStick(int port, unsigned axis) {
+    const ULONGLONG now = GetTickCount64() - g_started;
+    for (const ScriptStep& step : Script()) {
+        if (step.port == port && step.button == 100 + axis && now >= step.at && now < step.at + step.length) return step.push;
+    }
+    return 0;
 }
 
 // Which button of the pad plays each RetroPad button, by SDL's own names ("a", "lefttrigger", "dpup"...); empty is
@@ -348,6 +375,11 @@ int16_t PadButton(int port, unsigned id) {
 }
 
 int16_t PadAnalog(int port, unsigned index, unsigned id) {
+    if (!Script().empty()) {
+        if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return PadButton(port, id) ? 0x7fff : 0;
+        if (index > RETRO_DEVICE_INDEX_ANALOG_RIGHT || id > RETRO_DEVICE_ID_ANALOG_Y) return 0;
+        return ScriptedStick(port, index * 2 + id);
+    }
     SDL_GameController* pad = g_pads[port];
     if (pad == nullptr || GetForegroundWindow() != g_window || g_scripted) return 0;
     if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) {
@@ -3288,6 +3320,9 @@ int RetroMain(int argc, wchar_t** argv) {
             fpsStart = tick;
             wchar_t text[64] = L"";
             if (measured >= 0) std::swprintf(text, 64, L" | %.0f FPS", measured);
+            // RANGA_RETRO_FPS_LOG=1: the same number in the log every second, for a test that measures a game.
+            static const bool fpsLog = std::getenv("RANGA_RETRO_FPS_LOG") != nullptr;
+            if (fpsLog && measured >= 0) Log("[retro] fps %.1f aos %llu s\n", measured, static_cast<unsigned long long>((tick - g_started) / 1000));
             std::wstring next = L"Ranga Emu - " + title + text;
             if (const std::wstring online = Netplay::Status(); !online.empty()) next += L" | " + online;
             if (tick < g.messageUntil) next += L" | " + g.message;
