@@ -230,6 +230,13 @@ void SetExtraLan(const std::wstring& root, Extra extra, bool on) {
     WritePrivateProfileStringW(Info(extra).section, L"lan", on ? L"1" : L"0", Ini(root).c_str());
 }
 
+std::wstring ExtraPassword(const std::wstring& root, Extra extra) { return ReadIni(Ini(root), Info(extra).section, L"senha", L""); }
+
+void SetExtraPassword(const std::wstring& root, Extra extra, const std::wstring& password) {
+    EnsureUnicodeIni(Ini(root));
+    WritePrivateProfileStringW(Info(extra).section, L"senha", password.empty() ? nullptr : password.c_str(), Ini(root).c_str());
+}
+
 void ShareShaderCaches(const std::wstring& root) {
     // Eden keeps each game's cache in bios\retroarch\eden\shader\<title id>\; vulkan.bin is the part any GPU can use
     // (vulkan_pipelines.bin is this GPU's own). A newer or bigger one is copied over the shared one.
@@ -484,6 +491,8 @@ std::wstring StartExtra(const std::wstring& root, Extra extra) {
         }
         command += L" --room-name \"Sala do Ranga (3DS)\" --max_members 8 --preferred-app \"Nintendo 3DS\" --preferred-app-id 4000000000000"
                    L" --ban-list-file \"" + bans + L"\" --log-file \"" + log + L"\"";
+        // A password keeps strangers who find the tunnel's address out (the players type it on the game's page).
+        if (const std::wstring password = ExtraPassword(root, extra); !password.empty()) command += L" --password \"" + password + L"\"";
     }
     STARTUPINFOW startup{sizeof(startup)};
     startup.dwFlags = STARTF_USESHOWWINDOW;

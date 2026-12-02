@@ -40,6 +40,7 @@
 #include <cmath>
 #include <functional>
 #include <atomic>
+#include <random>
 #include <mutex>
 #include <thread>
 #include <array>
@@ -891,7 +892,8 @@ struct Client {
     std::wstring serverProblem[3];
     // The 3DS's room: this game's choice.
     bool room3dsOn = false;
-    std::array<char, 128> room3dsAddress{}, room3dsName{};
+    std::array<char, 128> room3dsAddress{}, room3dsName{}, room3dsPassword{};
+    std::array<char, 64> server3dsPassword{};
     // The Controle tab: the console's button map as read from its file, and the RetroPad button waiting for a press
     // (-1 when none), with the buttons already down when the wait began and when it gives up.
     std::wstring controlsSystem;
@@ -2366,6 +2368,9 @@ struct Client {
         if (name.empty()) name = Utf8(RememberedSwitch(L"jogador"));
         fill(room3dsAddress, "citra_sala_endereco", OrRoomServer(Utf8(RememberedOnline(L"sala3ds_endereco")), RoomKind::N3ds));
         fill(room3dsName, "citra_sala_nome", name);
+        fill(room3dsPassword, "citra_sala_senha", Utf8(RememberedOnline(L"sala3ds_senha")));
+        server3dsPassword.fill(0);
+        Utf8(ExtraPassword(library.Root(), Extra::Rooms3ds)).copy(server3dsPassword.data(), server3dsPassword.size() - 1);
         LoadServerPorts();
     }
 
@@ -4508,6 +4513,12 @@ struct Client {
             ProbeButton("classicos", onlineAddress.data(), 24873, true, scale);
             TablesButton(onlineAddress.data(), labelWidth, scale);
             field("Seu nome", "##onlineName", onlineName, "ranga_online_nome", L"online_nome");
+            label("Mesa aberta");
+            bool open = ReadCoreOption(game, "ranga_online_mesa_aberta") == "sim";
+            if (ImGui::Checkbox("##onlineOpen", &open)) WriteCoreOption(game, "ranga_online_mesa_aberta", open ? "sim" : "nao");
+            ImGui::SameLine();
+            ImGui::TextDisabled(open ? "qualquer um com o endereço que abrir este jogo senta com você"
+                                     : "só entra quem você convidar (convite pelo chat ou pelo menu do jogo)");
             label("Atraso");
             if (ImGui::Checkbox("Automático##onlineDelayAuto", &onlineDelayAuto))
                 WriteCoreOption(game, "ranga_online_atraso", onlineDelayAuto ? "auto" : std::to_string(onlineDelay));
@@ -4529,9 +4540,9 @@ struct Client {
             }
             ImGui::SetCursorPosX(labelWidth);
             ImGui::PushTextWrapPos(0);
-            ImGui::TextDisabled("Todos abrem o mesmo jogo (o mesmo arquivo) com o mesmo endereço. Quem abrir primeiro é o anfitrião: os outros "
-                                "entram no jogo dele, até 4 jogadores, cada um com o próprio controle. Os estados (salvar/carregar) ficam "
-                                "desligados enquanto joga online, e o save de quem entra não é mexido.");
+            ImGui::TextDisabled("Quem abrir primeiro é o anfitrião; os amigos entram pelo convite que você manda (no chat ou no menu do jogo), "
+                                "até 4 jogadores, cada um com o próprio controle. Com a mesa aberta, basta abrir o mesmo jogo com o mesmo endereço. "
+                                "Os estados (salvar/carregar) ficam desligados enquanto joga online, e o save de quem entra não é mexido.");
             ImGui::SetCursorPosX(labelWidth);
             ImGui::TextDisabled("Atraso: quanto maior, menos o jogo para esperando o amigo, mas os botões respondem um pouco depois. "
                                 "4 serve para quase todos; suba se o título mostrar \"esperando o outro jogador\" com frequência.");
@@ -4573,6 +4584,14 @@ struct Client {
                 WriteCoreOption(game, "citra_sala_nome", room3dsName.data());
                 RememberOnline(L"online_nome", room3dsName.data());
             }
+            label("Senha da sala");
+            ImGui::InputText("##room3dsPassword", room3dsPassword.data(), room3dsPassword.size(), ImGuiInputTextFlags_Password);
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                WriteCoreOption(game, "citra_sala_senha", room3dsPassword.data());
+                RememberOnline(L"sala3ds_senha", room3dsPassword.data());
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("vazia se a sala não tiver");
             ImGui::SetCursorPosX(labelWidth);
             ImGui::PushTextWrapPos(0);
             ImGui::TextDisabled("Igual à sala do Switch: todos entram na mesma sala e, no jogo, escolhem o multijogador local (sem fio). "
@@ -5505,6 +5524,13 @@ struct Client {
         ImGui::BeginDisabled(serverRunning[k] || ps3);
         ImGui::InputText("##serverPort", serverPort[k].data(), serverPort[k].size(), ImGuiInputTextFlags_CharsDecimal);
         if (ImGui::IsItemDeactivatedAfterEdit()) SetExtraPort(library.Root(), extra, std::atoi(serverPort[k].data()));
+        if (extra == Extra::Rooms3ds) {
+            label("Senha");
+            ImGui::InputText("##server3dsPassword", server3dsPassword.data(), server3dsPassword.size(), ImGuiInputTextFlags_Password);
+            if (ImGui::IsItemDeactivatedAfterEdit()) SetExtraPassword(library.Root(), extra, Wide(server3dsPassword.data()));
+            ImGui::SameLine();
+            ImGui::TextDisabled("opcional; quem entra digita a mesma");
+        }
         ImGui::EndDisabled();
         // The home network: the classics' server opens to it on request (restarted if running); the 3DS's room
         // always listens there. Either way the others in the house use this PC's address, without the tunnel.
@@ -6646,6 +6672,23 @@ struct Client {
     }
 
     // way: the room that answered; option: the core option it goes in for this run (empty: the game's own address).
+    // The classics' tables by invite: each game has its own private table code here (ranga_online_mesa, made once),
+    // unless "Mesa aberta" is on (ranga_online_mesa_aberta = sim); the server seats only who brings the same code,
+    // so a stranger who opens the same game with the same address gets a table of their own, not this one.
+    std::string TableCode(const Game& game) {
+        if (ReadCoreOption(game, "ranga_online_mesa_aberta") == "sim") return "";
+        std::string code = ReadCoreOption(game, "ranga_online_mesa");
+        if (code.size() == 8) return code;
+        static constexpr char kLetters[] = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        std::random_device random;
+        code.clear();
+        for (int i = 0; i < 8; ++i) code += kLetters[random() % (sizeof(kLetters) - 1)];
+        WriteCoreOption(game, "ranga_online_mesa", code);
+        return code;
+    }
+    // The table an invite pointed to, kept from JoinInvite until that game opens.
+    std::pair<std::wstring, std::string> invitedTable;
+
     void PlayNow(Game& game, const std::string& way = "", const std::string& option = "") {
         if (ps3PreparingId == game.titleId && ps3Preparing) {
             Notify(L"O Ranga ainda está preparando esse jogo para o seu PC. Espere terminar (aparece na página do jogo) e abra de novo.");
@@ -6660,6 +6703,15 @@ struct Client {
         // Playing online, the card carries the way in ("Entrar no jogo" for the friends).
         Invite invite = InviteFor(game);
         if (!way.empty() && !invite.mode.empty()) invite.address = way;
+        // The table this opening sits at: the friend's, when it came from an invite, else this PC's own. Ranga Retro
+        // brings it to the server (Netplay.cpp, RANGA_MESA), and the invite from its menu carries the same one.
+        if (invite.mode == "classicos") {
+            if (invitedTable.first == game.titleId) invite.table = invitedTable.second;
+            SetEnvironmentVariableW(L"RANGA_MESA", invite.table.empty() ? nullptr : Wide(invite.table).c_str());
+        } else {
+            SetEnvironmentVariableW(L"RANGA_MESA", nullptr);
+        }
+        invitedTable = {};
         playingInvite = playOnline && !invite.mode.empty() ? InviteText(invite) : "";
         // For Ranga Retro: where F12 keeps the captures, and the invite its menu sends to friends.
         SetEnvironmentVariableW(L"RANGA_CAPTURAS", CapturesFolder(game).c_str());
@@ -8378,6 +8430,7 @@ struct Client {
     // before this shows it as text. The same text goes in the card ("sala") while playing online.
     struct Invite {
         std::string system, titleId, mode, address, title;
+        std::string table; // classics: the private table's code (empty: the game's open table)
     };
     static std::string NoBars(std::string text) {
         for (char& c : text) if (c == '|' || c == '\t' || c == '\n' || c == '\r' || c == '[' || c == ']') c = ' ';
@@ -8385,7 +8438,7 @@ struct Client {
     }
     static std::string InviteText(const Invite& invite) {
         return "[[convite|" + NoBars(invite.system) + "|" + NoBars(invite.titleId) + "|" + NoBars(invite.mode) + "|" + NoBars(invite.address) + "|" +
-               NoBars(invite.title.substr(0, 120)) + "]]";
+               NoBars(invite.title.substr(0, 120)) + (invite.table.empty() ? "" : "|" + NoBars(invite.table)) + "]]";
     }
     static bool ReadInvite(const std::string& text, Invite& out) {
         if (text.size() < 12 || text.rfind("[[convite|", 0) != 0 || text.compare(text.size() - 2, 2, "]]") != 0) return false;
@@ -8397,8 +8450,9 @@ struct Client {
             if (bar == std::string::npos) break;
             from = bar + 1;
         }
-        if (parts.size() != 5) return false;
-        out = {parts[0], parts[1], parts[2], parts[3], parts[4]};
+        // A 6th part is the private table's code (since the tables by invite); a Ranga from before reads only 5.
+        if (parts.size() != 5 && parts.size() != 6) return false;
+        out = {parts[0], parts[1], parts[2], parts[3], parts[4], parts.size() == 6 ? parts[5] : ""};
         return !out.system.empty() && !out.title.empty();
     }
     // A picture sent in the chat: "[[imagem|<id>]]" (the central keeps it 30 days).
@@ -8428,6 +8482,7 @@ struct Client {
         } else if (ClassicOnline(game.system) && ReadCoreOption(game, "ranga_online") == "ligado") {
             invite.mode = "classicos";
             invite.address = ReadCoreOption(game, "ranga_online_endereco");
+            invite.table = TableCode(game);
         }
         if (invite.address.empty()) invite.mode.clear();
         else invite.address = RoomWays(LoadRoomServers(library.Root()), invite.mode == "switch" ? RoomKind::Switch : invite.mode == "3ds" ? RoomKind::N3ds : RoomKind::Classics, invite.address).front();
@@ -8471,6 +8526,9 @@ struct Client {
         } else if (invite.mode == "classicos") {
             WriteCoreOption(game, "ranga_online", "ligado");
             WriteCoreOption(game, "ranga_online_endereco", invite.address);
+            // The friend's private table, for this one opening only (opened later from the library, the game goes
+            // to this PC's own table again).
+            invitedTable = {game.titleId, invite.table};
         }
         Play(game);
     }

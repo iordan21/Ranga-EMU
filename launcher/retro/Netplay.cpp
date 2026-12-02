@@ -555,7 +555,11 @@ bool Start(const std::string& address, const std::string& game, const std::strin
     s->socket = sock;
     // The group's code, from the Ranga that started this game (Runner.cpp RANGA_GRUPO): the room seats only friends.
     const char* group = std::getenv("RANGA_GRUPO");
-    Queue(RangaNet::Writer(RangaNet::kHello).U8(RangaNet::kVersion).Str(game).Str(s->name).Str(title).Str(group != nullptr ? group : "").Done());
+    // And the private table's code (Client.cpp TableCode, RANGA_MESA): only who brings the same code sits at this
+    // table; empty for the game's open table. A server from before reads no further and seats everyone together.
+    const char* table = std::getenv("RANGA_MESA");
+    Queue(RangaNet::Writer(RangaNet::kHello).U8(RangaNet::kVersion).Str(game).Str(s->name).Str(title).Str(group != nullptr ? group : "")
+              .Str(table != nullptr ? table : "").Done());
     s->hooks.log("[online] conectado a %s, jogo %s, atraso de %d quadros%s\n", address.c_str(), game.c_str(), s->delay, s->autoDelay ? " (automático)" : "");
     return true;
 }

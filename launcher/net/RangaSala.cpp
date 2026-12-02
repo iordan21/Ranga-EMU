@@ -544,7 +544,11 @@ void Handle(Player& player, uint8_t type, const uint8_t* body, size_t size) {
             return;
         }
         player.title = title.size() > 120 ? title.substr(0, 120) : title;
-        Seat(player, version, game, name);
+        // The private table's code (since the tables by invite): the table is the game and the code, so a stranger
+        // who opens the same game sits at a table of their own. No code: the game's open table, as before.
+        std::string table = read.Left() > 0 ? read.Str() : std::string();
+        if (table.size() > 16 || !std::all_of(table.begin(), table.end(), [](unsigned char c) { return std::isalnum(c) != 0; })) table.clear();
+        Seat(player, version, table.empty() ? game : game + "#" + table, name);
         return;
     }
     if (type < RangaNet::kRelay || player.slot < 0) return;

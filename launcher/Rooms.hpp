@@ -54,6 +54,9 @@ bool ExtraOn(const std::wstring& root, Extra extra);
 // tunnel only. The 3DS's and the Switch's rooms always listen on every network.
 bool ExtraLan(const std::wstring& root, Extra extra);
 void SetExtraLan(const std::wstring& root, Extra extra, bool on);
+// The 3DS room's password ([Sala3DS] senha), empty for none; it applies the next time the room starts.
+std::wstring ExtraPassword(const std::wstring& root, Extra extra);
+void SetExtraPassword(const std::wstring& root, Extra extra, const std::wstring& password);
 // The Xbox's System Link hub (UDP), run by the classics' server (salas.ini [Classicos] hub_xbox, 24875).
 int XboxHubPort(const std::wstring& root);
 // Whether a room answers, in milliseconds (-1: no answer in 3 s). address is "host:port" or "host" (then
