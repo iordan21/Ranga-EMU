@@ -3006,6 +3006,11 @@ int RetroMain(int argc, wchar_t** argv) {
         std::wstring coreName = corePath.substr(corePath.find_last_of(L"\\/") + 1);
         for (auto& character : coreName) character = static_cast<wchar_t>(towlower(character));
         g_xemuPorts = coreName.rfind(L"xemu", 0) == 0;
+        // The PS2's own menu (no game) is drawn at 2x whatever the Qualidade: at 4x the BIOS's intro came out with a shrunk
+        // copy of the picture in a corner and a blown-out glow, at 1x its menu froze on a grey panel; 2x shows both right
+        // (OpenGL, 02/12/2026). Native Scaling did not help, and the software renderer ran the intro at 18-24 fps. The
+        // games keep the Qualidade's size.
+        if (noGame && coreName.rfind(L"pcsx2", 0) == 0) g.overrides["pcsx2_upscale_multiplier"] = "2x";
     }
     if (!optionsPath.empty()) ReadOptionsFile(optionsPath);
     g.optionsPath = optionsPath;
