@@ -31,6 +31,7 @@ enum Message : uint8_t {
     kOptions,                  // u16 n, n x (str key, str value): the host's shared core options, before its state
     kPacket,                   // u8 to (0xFF everyone), the core's packet: linked play (Hooks::link)
     kBlob,                     // u8 kind, bytes: a player's own thing for the table (Hooks::blob)
+    kFiles,                    // u32 size, packed bytes: the host's saves the game reads from disk, before its state (Hooks::sharedFiles)
 };
 
 // The automatic delay: ping once a second, the last few kept per player, and a new delay only after it held a while.
@@ -282,6 +283,14 @@ void SendState() {
         for (size_t i = 0; i < options.size() && i < 65535; ++i) w.Str(options[i].first).Str(options[i].second);
         Queue(w.Done());
     }
+    if (s->hooks.sharedFiles != nullptr) {
+        const auto files = s->hooks.sharedFiles();
+        const auto packedFiles = Pack(files);
+        RangaNet::Writer w(kFiles);
+        w.U32(static_cast<uint32_t>(files.size()));
+        w.Raw(packedFiles.data(), packedFiles.size());
+        Queue(w.Done());
+    }
     const auto packed = Pack(raw);
     RangaNet::Writer w(kState);
     w.U32(s->frame);
@@ -482,6 +491,14 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
                     if (r.Ok()) options.emplace_back(std::move(key), std::move(value));
                 }
                 s->hooks.takeOptions(options);
+            }
+            break;
+        case kFiles:
+            if (from == 0 && s->slot != 0 && s->hooks.takeFiles != nullptr) {
+                const uint32_t rawSize = r.U32();
+                std::vector<uint8_t> files;
+                if (r.Ok() && Unpack(r.Here(), r.Left(), rawSize, files)) s->hooks.takeFiles(files.data(), files.size());
+                else Log("os saves do anfitrião chegaram quebrados");
             }
             break;
         case kCheck: {

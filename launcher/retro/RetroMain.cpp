@@ -40,6 +40,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <random>
 #include <set>
@@ -418,6 +419,8 @@ int16_t MouseState(unsigned id);
 // The online table carries the mouse (StartOnline, Netplay::Hooks::pointer): only then is it read for the buttons sent,
 // so a game that never asked for it keeps the cursor hidden and the right click on Ranga's menu.
 bool g_netPointer = false;
+// Dolphin's game ("RMCE01"), from the core's "Active title: ... (RMCE01)": whose saves a table shares.
+std::string g_dolphinGameId;
 
 // Linked play (Netplay::Hooks::link): the core's packet interface (libretro's netpacket, the GBA's gpSP and the DS's
 // melonDS DS), started once the table seats this player and stopped when the line ends.
@@ -844,6 +847,11 @@ void RETRO_CALLCONV CoreLog(retro_log_level level, const char* format, ...) {
                 }
             }
         }
+    }
+    // Dolphin: "Active title: Mario Kart Wii (RMCE01)", the game whose saves a table shares.
+    if (const char* found = std::strstr(text, "Active title: "); found != nullptr) {
+        const char* open = std::strrchr(found, '(');
+        if (open != nullptr && std::strlen(open) >= 8 && open[7] == ')') g_dolphinGameId.assign(open + 1, 6);
     }
     if (level == RETRO_LOG_DEBUG && !debug) return;
     std::fprintf(stderr, "[core %s] %s", names[std::min<int>(level, 3)], text);
@@ -3026,6 +3034,149 @@ void GameBoy2SaveCheck() {
     }
 }
 
+// ------------------------------------------------------------------- the Wii's and GameCube's saves at a table
+// Dolphin keeps the saves on disk (the Wii's NAND, the GameCube's memory card) and the game reads them while it runs, so
+// a friend whose save differs from the host's goes apart the moment the game reads it (Mario Kart Wii reads rksys.dat
+// over and over). The host's go with every state it sends; a friend puts them in place of their own, which wait in
+// ranga-mesa-guardado beside the saves and come back when they leave (or, after a crash, on the next opening).
+std::wstring DolphinUserDir() { return Wide(g.saveDir) + L"\\User"; }
+std::wstring DolphinKeptDir() { return Wide(g.saveDir) + L"\\ranga-mesa-guardado"; }
+
+// The save files of the game running now, relative to User ('/' between folders).
+std::vector<std::string> DolphinGameSaves() {
+    namespace fs = std::filesystem;
+    std::vector<std::string> found;
+    if (g_dolphinGameId.size() < 4) return found;
+    const fs::path user = DolphinUserDir();
+    std::error_code error;
+    const auto add = [&](const fs::path& file) {
+        std::string relative = Utf8(fs::relative(file, user, error).wstring());
+        std::replace(relative.begin(), relative.end(), '\\', '/');
+        if (!error && !relative.empty()) found.push_back(relative);
+    };
+    // The Wii's: title/<kind>/<the game's id in hex>/data (a disc game is 00010000, one with a channel 00010004).
+    char hex[9];
+    std::snprintf(hex, sizeof hex, "%02x%02x%02x%02x", static_cast<unsigned char>(g_dolphinGameId[0]), static_cast<unsigned char>(g_dolphinGameId[1]),
+                  static_cast<unsigned char>(g_dolphinGameId[2]), static_cast<unsigned char>(g_dolphinGameId[3]));
+    for (const char* kind : {"00010000", "00010004"}) {
+        const fs::path data = user / "Wii" / "title" / kind / hex / "data";
+        if (!fs::is_directory(data, error)) continue;
+        for (fs::recursive_directory_iterator it(data, error), end; !error && it != end; it.increment(error))
+            if (it->is_regular_file(error)) add(it->path());
+    }
+    // The Miis, which the Wii's games read (Mario Kart Wii's racers).
+    if (const fs::path miis = user / "Wii" / "shared2" / "menu" / "FaceLib" / "RFL_DB.dat"; fs::is_regular_file(miis, error)) add(miis);
+    // The GameCube's: the game's files in the memory card folders ("01-GALE-..."), or a whole card kept as one file.
+    const std::string code = "-" + g_dolphinGameId.substr(0, 4) + "-";
+    if (fs::is_directory(user / "GC", error)) {
+        for (fs::recursive_directory_iterator it(user / "GC", error), end; !error && it != end; it.increment(error)) {
+            if (!it->is_regular_file(error)) continue;
+            const std::string name = Utf8(it->path().filename().wstring());
+            if (name.find(code) != std::string::npos || (name.rfind("MemoryCard", 0) == 0 && name.size() > 4 && name.substr(name.size() - 4) == ".raw"))
+                add(it->path());
+        }
+    }
+    return found;
+}
+
+// The host's: u32 count, then for each u16 path length, path, u32 size, bytes.
+std::vector<uint8_t> DolphinSharedSaves() {
+    std::vector<uint8_t> out;
+    const auto put32 = [&](uint32_t value) { for (int i = 0; i < 4; ++i) out.push_back(static_cast<uint8_t>(value >> (8 * i))); };
+    const auto files = DolphinGameSaves();
+    put32(static_cast<uint32_t>(files.size()));
+    for (const auto& relative : files) {
+        const auto bytes = ReadFile(DolphinUserDir() + L"\\" + Wide(relative));
+        out.push_back(static_cast<uint8_t>(relative.size()));
+        out.push_back(static_cast<uint8_t>(relative.size() >> 8));
+        out.insert(out.end(), relative.begin(), relative.end());
+        put32(static_cast<uint32_t>(bytes.size()));
+        out.insert(out.end(), bytes.begin(), bytes.end());
+    }
+    return out;
+}
+
+// A friend's own saves back where they were, and the host's taken away (escritos.txt lists what the host's put there).
+void DolphinRestoreOwnSaves() {
+    namespace fs = std::filesystem;
+    if (g.saveDir.empty()) return;
+    const fs::path kept = DolphinKeptDir(), user = DolphinUserDir();
+    std::error_code error;
+    if (!fs::is_directory(kept, error)) return;
+    const auto written = ReadFile((kept / L"escritos.txt").wstring());
+    std::string line;
+    for (const unsigned char c : written) {
+        if (c != '\n') { line += static_cast<char>(c); continue; }
+        if (!line.empty()) fs::remove(user / fs::path(Wide(line)), error);
+        line.clear();
+    }
+    const fs::path files = kept / L"arquivos";
+    for (fs::recursive_directory_iterator it(files, error), end; !error && it != end; it.increment(error)) {
+        if (!it->is_regular_file(error)) continue;
+        const fs::path target = user / fs::relative(it->path(), files, error);
+        fs::create_directories(target.parent_path(), error);
+        fs::rename(it->path(), target, error);
+        if (error) Log("[online] não deu para devolver %s: %s\n", Utf8(target.wstring()).c_str(), error.message().c_str());
+    }
+    fs::remove_all(kept, error);
+    Log("[online] seus saves do Wii/GameCube voltaram para o lugar\n");
+}
+
+void DolphinTakeHostSaves(const void* data, size_t size) {
+    namespace fs = std::filesystem;
+    const auto* in = static_cast<const uint8_t*>(data);
+    size_t at = 0;
+    const auto get32 = [&](uint32_t& value) {
+        if (at + 4 > size) return false;
+        value = in[at] | in[at + 1] << 8 | in[at + 2] << 16 | static_cast<uint32_t>(in[at + 3]) << 24;
+        at += 4;
+        return true;
+    };
+    uint32_t count = 0;
+    if (!get32(count)) return;
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> files;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (at + 2 > size) return;
+        const size_t length = in[at] | in[at + 1] << 8;
+        at += 2;
+        if (at + length > size) return;
+        std::string relative(reinterpret_cast<const char*>(in + at), length);
+        at += length;
+        uint32_t bytes = 0;
+        if (!get32(bytes) || at + bytes > size) return;
+        // Only a save's place: never out of User.
+        if (relative.find("..") != std::string::npos || relative.find(':') != std::string::npos || relative.empty() || relative[0] == '/') return;
+        files.emplace_back(std::move(relative), std::vector<uint8_t>(in + at, in + at + bytes));
+        at += bytes;
+    }
+    const fs::path kept = DolphinKeptDir(), user = DolphinUserDir();
+    std::error_code error;
+    // The first time: this player's own saves of the game go aside.
+    if (!fs::is_directory(kept, error)) {
+        for (const auto& relative : DolphinGameSaves()) {
+            const fs::path target = kept / L"arquivos" / fs::path(Wide(relative));
+            fs::create_directories(target.parent_path(), error);
+            fs::rename(user / fs::path(Wide(relative)), target, error);
+            if (error) Log("[online] não deu para guardar %s: %s\n", relative.c_str(), error.message().c_str());
+        }
+        fs::create_directories(kept, error);
+    } else {
+        // Again (a newer state): what the host's put there before goes, so a file the host no longer has goes too.
+        for (const auto& relative : DolphinGameSaves()) fs::remove(user / fs::path(Wide(relative)), error);
+    }
+    std::string list;
+    size_t total = 0;
+    for (const auto& [relative, bytes] : files) {
+        const fs::path target = user / fs::path(Wide(relative));
+        fs::create_directories(target.parent_path(), error);
+        if (!WriteFile(target.wstring(), bytes.data(), bytes.size())) Log("[online] não deu para escrever %s\n", relative.c_str());
+        list += relative + "\n";
+        total += bytes.size();
+    }
+    WriteFile((kept / L"escritos.txt").wstring(), list.data(), list.size());
+    Log("[online] saves do anfitrião no lugar dos seus (%zu arquivos, %zu bytes); os seus voltam quando sair\n", files.size(), total);
+}
+
 void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool noGame, const std::wstring& title) {
     const auto option = [](const char* key) {
         const auto found = g.overrides.find(key);
@@ -3232,6 +3383,8 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
             TakeHostOptions(options, DolphinOwnOption, restart, DolphinRestartOption);
             SayRestartOptions(restart);
         };
+        hooks.sharedFiles = DolphinSharedSaves;
+        hooks.takeFiles = DolphinTakeHostSaves;
     }
     // The DS's touch screen and the Wiimote aimed with the mouse: each player's mouse travels with their buttons, at a
     // table of its own (an older Ranga, which sends no mouse, would read these as broken messages).
@@ -3311,6 +3464,8 @@ int RetroMain(int argc, wchar_t** argv) {
     }
     g.systemDir = Utf8(systemDir);
     g.saveDir = Utf8(saveDir);
+    // A table that ended in a crash left the host's saves in place of this player's: theirs come back first.
+    DolphinRestoreOwnSaves();
     ApplyCoreDefaults(corePath, systemDir);
     {
         std::wstring coreName = corePath.substr(corePath.find_last_of(L"\\/") + 1);
@@ -3901,6 +4056,8 @@ int RetroMain(int argc, wchar_t** argv) {
     if (g_hwActive && g_hw.context_destroy != nullptr) g_hw.context_destroy();
     g.core.unloadGame();
     g.core.deinit();
+    // A friend's own Wii/GameCube saves back in place, now that Dolphin has written its last.
+    DolphinRestoreOwnSaves();
     // With DLSS 5 (ReShade's Vulkan layer and NVIDIA's DLSS) the device's teardown crashed in nvngx_dlssd.dll on
     // 14/11/2026, after everything was saved: the process ends here instead, as Windows frees all of it anyway.
     if (const char* layers = std::getenv("VK_INSTANCE_LAYERS"); g_hwVulkan && layers != nullptr && *layers != '\0') {

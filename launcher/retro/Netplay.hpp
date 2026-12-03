@@ -56,6 +56,11 @@ struct Hooks {
     void (*peer)(int slot, bool here) = nullptr;
     // Something of a player's own for the table (SendBlob): the second Game Boy's save, for the host to put in it.
     void (*blob)(int from, uint8_t kind, const void* data, size_t size) = nullptr;
+    // Saves the game reads from disk while it runs, not from the state (the Wii's NAND, the GameCube's memory card): the
+    // host's go with every state it sends, and the others put them in place of their own before loading it (and
+    // put their own back when they leave).
+    std::vector<uint8_t> (*sharedFiles)() = nullptr;
+    void (*takeFiles)(const void* data, size_t size) = nullptr;
 };
 
 // Connects to the table server at address ("host:port"; no port is the usual 24873) and sits at the table of game.
