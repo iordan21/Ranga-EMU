@@ -1059,6 +1059,7 @@ bool RETRO_CALLCONV Environment(unsigned command, void* data) {
         // Information the client takes note of without needing it.
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
+            return true;
         case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
             // RANGA_RETRO_DEBUG=1: the kinds of controller the core offers on each port, with their numbers.
             if (std::getenv("RANGA_RETRO_DEBUG") != nullptr && data != nullptr) {
