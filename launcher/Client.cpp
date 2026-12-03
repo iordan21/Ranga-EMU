@@ -887,6 +887,8 @@ struct Client {
     std::vector<std::wstring> lanAddresses; // this PC on the home network, looked up every 10 s while shown
     ULONGLONG lanCheckedAt = 0;
     std::array<char, 64> pspLanAddress{}; // the PSP host's address typed on a PSP game's page
+    std::string pspGroupHost;             // the group's server, where the PSP's ad hoc meets (read every 5 s)
+    ULONGLONG pspGroupCheckedAt = 0;
     std::array<char, 128> xboxHubAddress{}; // the System Link hub typed on an Xbox game's page
     std::array<char, 128> ps3ServerAddress{}; // Ranga's RPCN server typed on a PS3 game's page
     std::wstring serverProblem[3];
@@ -5454,29 +5456,52 @@ struct Client {
         ImGui::Dummy(ImVec2(0, 2 * scale));
         const bool running = runner.Busy() && runner.TitleId() == game.titleId;
         ImGui::BeginDisabled(running);
-        static const char* servers[] = {"socom.cc", "psp.gameplayer.club", "myneighborsushicat.com"};
+        // Public servers of fans that carry the players' packets themselves (aemu_postoffice relay, PPSSPP 1.20's list).
+        static const char* servers[] = {"socom.cc", "psp.mgn.pub"};
+        constexpr int kServers = 2;
+        // The group's own server (the rooms' host, told by the central): its aemu_postoffice on 27312 and 27313.
+        if (GetTickCount64() - pspGroupCheckedAt > 5000) {
+            pspGroupHost = LoadRoomServers(library.Root()).host;
+            pspGroupCheckedAt = GetTickCount64();
+        }
         const bool on = ReadCoreOption(game, "ppsspp_enable_wlan") == "enabled";
         const std::string server = ReadCoreOption(game, "ppsspp_change_pro_ad_hoc_server_address");
         int picked = 0;
-        for (int i = 0; i < 3; ++i) if (server == servers[i]) picked = i;
+        for (int i = 0; i < kServers; ++i) if (server == servers[i]) picked = i;
+        // How a mode is set: where the players meet, PPSSPP's own server on this PC or not, and the relay (through the
+        // server: no router to open; between the PCs, for the home network).
+        const auto setMode = [&](int mode) {
+            const bool group = mode == 0 && !pspGroupHost.empty();
+            WriteCoreOption(game, "ppsspp_enable_builtin_pro_ad_hoc_server", mode == 2 ? "enabled" : "disabled");
+            WriteCoreOption(game, "ppsspp_change_pro_ad_hoc_server_address",
+                            group ? pspGroupHost : mode <= 1 ? servers[picked] : mode == 2 ? "localhost" : "IP address");
+            WriteCoreOption(game, "ppsspp_adhoc_relay", mode <= 1 ? "enabled" : "disabled");
+        };
         label("Online (ad hoc)");
         bool wanted = on;
         if (ImGui::Checkbox("##pspOnline", &wanted)) {
             WriteCoreOption(game, "ppsspp_enable_wlan", wanted ? "enabled" : "disabled");
-            WriteCoreOption(game, "ppsspp_change_pro_ad_hoc_server_address", servers[picked]);
-            WriteCoreOption(game, "ppsspp_enable_builtin_pro_ad_hoc_server", "disabled");
+            if (wanted) setMode(pspGroupHost.empty() ? 1 : 0);
         }
         if (wanted) {
-            // Where the players meet: a public server on the internet, or, in the same house, the built-in server of
-            // PPSSPP on one of the PCs (its port 27312) and the others pointing at that PC's address.
-            static const char* modes[] = {"Internet (servidor público)", "Rede de casa: este PC hospeda", "Rede de casa: entrar no PC de outro"};
+            // Where the players meet: the group's server (the AWS one, as the other consoles' rooms), a public server
+            // of fans, or, in the same house, the built-in server of PPSSPP on one of the PCs (its port 27312) and the
+            // others pointing at that PC's address. Through a server the packets go by its relay, so no router is
+            // opened; at home they go straight between the PCs.
+            static const char* modes[] = {"Servidor do grupo (Ranga)", "Internet (servidor público)", "Rede de casa: este PC hospeda",
+                                          "Rede de casa: entrar no PC de outro"};
             const bool hosting = ReadCoreOption(game, "ppsspp_enable_builtin_pro_ad_hoc_server") == "enabled";
-            int mode = hosting ? 1 : server == "IP address" ? 2 : 0;
+            int mode = hosting ? 2 : server == "IP address" ? 3 : (!pspGroupHost.empty() && server == pspGroupHost) ? 0 : 1;
+            // Turned on before this Ranga: a server of the old list, packets between the PCs; the group's server now.
+            if (mode == 1 && ReadCoreOption(game, "ppsspp_adhoc_relay") != "enabled") {
+                setMode(pspGroupHost.empty() ? 1 : 0);
+                mode = pspGroupHost.empty() ? 1 : 0;
+            }
             label("Onde jogar");
-            if (ImGui::Combo("##pspMode", &mode, modes, 3)) {
-                WriteCoreOption(game, "ppsspp_enable_builtin_pro_ad_hoc_server", mode == 1 ? "enabled" : "disabled");
-                WriteCoreOption(game, "ppsspp_change_pro_ad_hoc_server_address", mode == 0 ? servers[picked] : mode == 1 ? "localhost" : "IP address");
-                if (mode == 2) {
+            if (ImGui::Combo("##pspMode", &mode, modes, 4)) {
+                if (mode == 0 && pspGroupHost.empty()) mode = 1;
+                setMode(mode);
+                if (mode == 3) {
                     // The last address typed for any PSP game comes filled in.
                     const std::string remembered = Utf8(RememberedOnline(L"psp_lan"));
                     pspLanAddress.fill(0);
@@ -5486,12 +5511,16 @@ struct Client {
             }
             ImGui::PushTextWrapPos(0);
             if (mode == 0) {
-                label("Servidor");
-                if (ImGui::Combo("##pspServer", &picked, servers, 3)) WriteCoreOption(game, "ppsspp_change_pro_ad_hoc_server_address", servers[picked]);
-                ImGui::TextDisabled("Para jogos com multijogador local do PSP (Monster Hunter, Tekken, Ridge Racer...). Todos escolhem o mesmo servidor "
-                                    "e, no jogo, o modo ad hoc / multijogador local. É um servidor público de fãs, não o playit: os PSPs conversam "
-                                    "direto entre si, então depende do roteador de cada um deixar passar (UPnP ligado). Se não conectar, é o roteador.");
+                ImGui::TextDisabled("Para jogos com multijogador local do PSP (Monster Hunter, Tekken, Ridge Racer...): até 16 PSPs, como "
+                                    "se estivessem lado a lado. Todos escolhem o servidor do grupo e, no jogo, o modo ad hoc / multijogador "
+                                    "local. Tudo passa pelo servidor do grupo (%s), então ninguém precisa mexer no roteador.",
+                                    pspGroupHost.c_str());
             } else if (mode == 1) {
+                label("Servidor");
+                if (ImGui::Combo("##pspServer", &picked, servers, kServers)) WriteCoreOption(game, "ppsspp_change_pro_ad_hoc_server_address", servers[picked]);
+                ImGui::TextDisabled("Um servidor público de fãs, com gente de fora também. Todos escolhem o mesmo servidor e, no jogo, o "
+                                    "modo ad hoc / multijogador local. Os pacotes passam pelo servidor (ninguém mexe no roteador).");
+            } else if (mode == 2) {
                 if (GetTickCount64() - lanCheckedAt > 10000) {
                     lanAddresses = LanAddresses();
                     lanCheckedAt = GetTickCount64();
