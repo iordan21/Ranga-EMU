@@ -71,6 +71,8 @@ bool Lockstep();
 bool Linked();
 // This player's seat (0 hosts); -1 before the server answered.
 int Slot();
+// The frame the table is at (0 away from a table): the same on every PC at once.
+uint32_t Frame();
 // Linked play: a core packet to the player in slot to, or to everyone (to < 0). It goes out at once.
 void SendPacket(int to, const void* data, size_t size);
 // Something of this player's own to the others (Hooks::blob).

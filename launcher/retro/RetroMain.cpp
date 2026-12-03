@@ -41,6 +41,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -283,8 +284,22 @@ const std::vector<ScriptStep>& Script() {
     }();
     return script;
 }
+// RANGA_RETRO_PAD_SCRIPT_QUADROS=1: at a table, the script's milliseconds count the table's frames (60 a second) since
+// the last state every PC loaded (the host's restarts when a friend sits), so a test with several players presses
+// together however long each took to start.
+bool g_scriptLoaded = false;
+ULONGLONG ScriptNow() {
+    static const bool frames = std::getenv("RANGA_RETRO_PAD_SCRIPT_QUADROS") != nullptr;
+    static uint32_t base = 0;
+    if (!frames || !Netplay::Active()) return GetTickCount64() - g_started;
+    if (g_scriptLoaded) {
+        g_scriptLoaded = false;
+        base = Netplay::Frame();
+    }
+    return static_cast<ULONGLONG>(Netplay::Frame() - base) * 1000 / 60;
+}
 bool ScriptedButton(int port, unsigned id) {
-    const ULONGLONG now = GetTickCount64() - g_started;
+    const ULONGLONG now = ScriptNow();
     g_scripted = !Script().empty();
     for (const ScriptStep& step : Script()) {
         if (step.port == port && step.button == id && now >= step.at && now < step.at + step.length) return true;
@@ -293,7 +308,7 @@ bool ScriptedButton(int port, unsigned id) {
 }
 // Where the script has a stick (axis 0 left X, 1 left Y, 2 right X, 3 right Y) right now; centered when it says nothing.
 int16_t ScriptedStick(int port, unsigned axis) {
-    const ULONGLONG now = GetTickCount64() - g_started;
+    const ULONGLONG now = ScriptNow();
     for (const ScriptStep& step : Script()) {
         if (step.port == port && step.button == 100 + axis && now >= step.at && now < step.at + step.length) return step.push;
     }
@@ -3089,6 +3104,7 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
     hooks.loadState = [](const void* data, size_t size) {
         const bool loaded = g.core.unserialize(data, size);
         if (loaded) Achievements::Reset();
+        if (loaded) g_scriptLoaded = true;
         if (loaded && g_gbLink) GameBoy2SaveCheck();
         return loaded;
     };
@@ -3410,6 +3426,60 @@ int RetroMain(int argc, wchar_t** argv) {
                 g.overrides["rangads2_tela"] = "1";
                 g.overrides["rangads2_aparelhos"] = "2";
             }
+        }
+    }
+    // The DS's MAC address (melonDS DS), for the online of the games (Nintendo WFC through Kaeru/Wiimmfi). With no
+    // firmware of a real DS, every PC would come out with the same one (00:09:BF:11:22:33), and the server tells the
+    // players apart by it; so each PC gets its own, drawn once (in the system folder, beside the WFC settings). Some
+    // games (Pokémon) refuse a save made with another MAC, so each game keeps the one its save was made with: a save
+    // from before this (made with the firmware's) stays with the firmware's. At a table every PC runs the same DS, so
+    // there the firmware's is kept.
+    {
+        std::wstring coreName = corePath.substr(corePath.find_last_of(L"\\/") + 1);
+        for (auto& character : coreName) character = static_cast<wchar_t>(towlower(character));
+        const auto online = g.overrides.find("ranga_online");
+        const bool table = online != g.overrides.end() && online->second == "ligado";
+        if (coreName.rfind(L"melondsds", 0) == 0 && !noGame && !table) {
+            const auto readText = [](const std::wstring& path) {
+                const auto bytes = ReadFile(path);
+                std::string text(bytes.begin(), bytes.end());
+                while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) text.pop_back();
+                return text;
+            };
+            const auto validMac = [](const std::string& text) {
+                if (text.size() != 17) return false;
+                for (size_t i = 0; i < text.size(); ++i)
+                    if (i % 3 == 2 ? text[i] != ':' : std::strchr("0123456789ABCDEFabcdef", text[i]) == nullptr) return false;
+                return true;
+            };
+            const std::wstring pcFile = systemDir + L"\\melonDS DS\\ranga-mac.txt";
+            std::string pcMac = readText(pcFile);
+            if (!validMac(pcMac)) {
+                // Nintendo's start (00:09:BF), as a real DS has; never the shared 11:22:33.
+                std::random_device random;
+                unsigned char tail[3];
+                do {
+                    for (auto& byte : tail) byte = static_cast<unsigned char>(random() & 0xFF);
+                } while (tail[0] == 0x11 && tail[1] == 0x22 && tail[2] == 0x33);
+                char text[18];
+                std::snprintf(text, sizeof text, "00:09:BF:%02X:%02X:%02X", tail[0], tail[1], tail[2]);
+                pcMac = text;
+                CreateDirectoryW((systemDir + L"\\melonDS DS").c_str(), nullptr);
+                WriteFile(pcFile, pcMac.data(), pcMac.size());
+                Log("[retro] DS: MAC deste PC sorteado: %s\n", pcMac.c_str());
+            }
+            std::wstring romName = romPath.substr(romPath.find_last_of(L"\\/") + 1);
+            romName = romName.substr(0, romName.find_last_of(L'.'));
+            const std::wstring gameFile = saveDir + L"\\" + romName + L".mac";
+            std::string gameMac = readText(gameFile);
+            if (gameMac != "firmware" && !validMac(gameMac)) {
+                // A save already there was made with the firmware's MAC.
+                const bool oldSave = !ReadFile(saveDir + L"\\" + romName + L".srm").empty();
+                gameMac = oldSave ? "firmware" : pcMac;
+                WriteFile(gameFile, gameMac.data(), gameMac.size());
+            }
+            if (gameMac != "firmware") g.overrides["melonds_mac_address_mode"] = gameMac;
+            Log("[retro] DS: MAC deste jogo: %s\n", gameMac == "firmware" ? "o do firmware (save de antes)" : gameMac.c_str());
         }
     }
 

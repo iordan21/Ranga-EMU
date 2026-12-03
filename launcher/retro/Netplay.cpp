@@ -721,6 +721,7 @@ void Pump() {
 bool Lockstep() { return s != nullptr && !s->hooks.link; }
 bool Linked() { return s != nullptr && s->hooks.link; }
 int Slot() { return s != nullptr ? s->slot : -1; }
+uint32_t Frame() { return s != nullptr ? s->frame : 0; }
 
 void SendPacket(int to, const void* data, size_t size) {
     if (s == nullptr || s->slot < 0 || size > 65536) return;
