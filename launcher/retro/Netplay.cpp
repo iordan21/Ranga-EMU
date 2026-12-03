@@ -29,6 +29,8 @@ enum Message : uint8_t {
     kPing,                     // u32 stamp, from slot 0
     kPong,                     // u32 stamp: the ping answered
     kOptions,                  // u16 n, n x (str key, str value): the host's shared core options, before its state
+    kPacket,                   // u8 to (0xFF everyone), the core's packet: linked play (Hooks::link)
+    kBlob,                     // u8 kind, bytes: a player's own thing for the table (Hooks::blob)
 };
 
 // The automatic delay: ping once a second, the last few kept per player, and a new delay only after it held a while.
@@ -73,9 +75,14 @@ struct Session {
     ULONGLONG lastPing = 0, candidateSince = 0;
     int candidate = 0, worstPing = -1;
     std::array<std::vector<int>, kPlayers> pings;
+    // The line failed while its messages were being read (Flush): dropped once they are.
+    bool broken = false;
 };
 
 Session* s = nullptr;
+// A core in linked play reads the network from inside its own frame (netpacket's poll) and may send from what it
+// reads: a Pump inside a Pump only sends, and leaves the messages to the one already reading them.
+bool pumping = false;
 const Input kNone{};
 
 void Log(const char* text) {
@@ -94,18 +101,32 @@ std::wstring Wide(const std::string& text) {
     return out;
 }
 
+// The usual CRC-32, eight bytes at a time (slicing-by-8): the same numbers as one byte at a time, several times faster.
+// The checks hash the whole state every 300 frames, about 20 MB for a DS and 40 MB for the two DS core, which byte by
+// byte cost the game a few frames each time.
 uint32_t Crc32(const uint8_t* data, size_t size) {
     static const auto table = [] {
-        std::array<uint32_t, 256> t{};
+        std::array<std::array<uint32_t, 256>, 8> t{};
         for (uint32_t i = 0; i < 256; ++i) {
             uint32_t c = i;
             for (int k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-            t[i] = c;
+            t[0][i] = c;
         }
+        for (uint32_t i = 0; i < 256; ++i)
+            for (int s = 1; s < 8; ++s) t[s][i] = (t[s - 1][i] >> 8) ^ t[0][t[s - 1][i] & 0xFF];
         return t;
     }();
     uint32_t crc = 0xFFFFFFFFu;
-    for (size_t i = 0; i < size; ++i) crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+    size_t i = 0;
+    for (; i + 8 <= size; i += 8) {
+        uint32_t low, high;
+        std::memcpy(&low, data + i, 4);
+        std::memcpy(&high, data + i + 4, 4);
+        low ^= crc;
+        crc = table[7][low & 0xFF] ^ table[6][(low >> 8) & 0xFF] ^ table[5][(low >> 16) & 0xFF] ^ table[4][low >> 24] ^
+              table[3][high & 0xFF] ^ table[2][(high >> 8) & 0xFF] ^ table[1][(high >> 16) & 0xFF] ^ table[0][high >> 24];
+    }
+    for (; i < size; ++i) crc = table[0][(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
     return crc ^ 0xFFFFFFFFu;
 }
 
@@ -172,7 +193,31 @@ bool Unpack(const uint8_t* data, size_t size, size_t rawSize, std::vector<uint8_
     return at == size;
 }
 
-void Queue(const std::vector<uint8_t>& bytes) { s->out.insert(s->out.end(), bytes.begin(), bytes.end()); }
+// RANGA_ONLINE_LAG_MS=<ms> (tests only): every message waits that long before it goes, as the internet would make it
+// wait, to see a game at a table with a far friend from two copies on one PC.
+std::vector<std::pair<ULONGLONG, std::vector<uint8_t>>> lagged;
+const ULONGLONG kLag = [] {
+    const char* text = std::getenv("RANGA_ONLINE_LAG_MS");
+    return text != nullptr ? static_cast<ULONGLONG>(std::strtoul(text, nullptr, 10)) : 0ull;
+}();
+
+void Queue(const std::vector<uint8_t>& bytes) {
+    if (kLag != 0) {
+        lagged.emplace_back(GetTickCount64() + kLag, bytes);
+        return;
+    }
+    s->out.insert(s->out.end(), bytes.begin(), bytes.end());
+}
+
+void ReleaseLagged() {
+    const ULONGLONG now = GetTickCount64();
+    size_t ripe = 0;
+    while (ripe < lagged.size() && lagged[ripe].first <= now) {
+        s->out.insert(s->out.end(), lagged[ripe].second.begin(), lagged[ripe].second.end());
+        ++ripe;
+    }
+    lagged.erase(lagged.begin(), lagged.begin() + static_cast<std::ptrdiff_t>(ripe));
+}
 
 void PutInput(RangaNet::Writer& w, const Input& input) {
     w.U16(input.mask);
@@ -324,6 +369,18 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
             if (other < kPlayers) s->names[other] = name;
         }
         s->names[s->slot] = s->name;
+        if (s->hooks.link) {
+            // Linked play: this player's console is their own from the start; the others are seated already.
+            s->synced = true;
+            for (int i = 0; i < kPlayers; ++i) s->present[i] = !s->names[i].empty();
+            s->present[s->slot] = true;
+            Say(s->slot == 0 ? L"Ligado: esperando o amigo ligar o aparelho dele" : L"Ligado: aparelho ligado ao de " + Wide(s->names[0]));
+            char text[96];
+            std::snprintf(text, sizeof(text), "ligado no lugar %d (aparelho %d)", s->slot, s->slot + 1);
+            Log(text);
+            if (s->hooks.seated != nullptr) s->hooks.seated(s->slot);
+            return;
+        }
         if (s->slot == 0) {
             // The table's game is this one: it starts here, at this frame.
             s->synced = true;
@@ -345,6 +402,13 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
         const std::string name = r.Str();
         if (slot >= kPlayers) return;
         s->names[slot] = name;
+        if (s->hooks.link) {
+            s->present[slot] = true;
+            s->pings[static_cast<size_t>(slot)].clear();
+            Say(L"Ligado: " + Wide(name) + L" ligou o aparelho (jogador " + std::to_wstring(slot + 1) + L")");
+            if (s->hooks.peer != nullptr) s->hooks.peer(slot, true);
+            return;
+        }
         Say(L"Online: " + Wide(name) + L" entrou (jogador " + std::to_wstring(slot + 1) + L")");
         if (s->synced) SendOwnAgain();
         if (s->slot == 0) {
@@ -360,7 +424,9 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
         const int slot = r.U8();
         if (slot >= kPlayers) return;
         s->present[slot] = false;
-        Say(L"Online: " + Wide(s->names[slot]) + L" saiu");
+        Say((s->hooks.link ? L"Ligado: " : L"Online: ") + Wide(s->names[slot]) + L" saiu");
+        s->names[slot].clear();
+        if (s->hooks.link && s->hooks.peer != nullptr) s->hooks.peer(slot, false);
         return;
     }
     if (type == RangaNet::kFull) {
@@ -375,6 +441,19 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
     const int from = r.U8();
     if (from >= kPlayers) return;
     switch (type) {
+        case kPacket: {
+            const int to = r.U8();
+            if (!r.Ok() || !s->hooks.link || s->hooks.packet == nullptr) break;
+            // The server passes every message to the whole table; one for someone else is theirs.
+            if (to != 0xFF && to != s->slot) break;
+            s->hooks.packet(from, r.Here(), r.Left());
+            break;
+        }
+        case kBlob: {
+            const uint8_t kind = r.U8();
+            if (r.Ok() && s->hooks.blob != nullptr) s->hooks.blob(from, kind, r.Here(), r.Left());
+            break;
+        }
         case kInput: {
             const uint32_t frame = r.U32();
             const Input input = GetInput(r);
@@ -574,8 +653,42 @@ bool Active() { return s != nullptr; }
 bool Hosting() { return s != nullptr && s->slot == 0; }
 bool WaitingForState() { return s != nullptr && s->slot != 0 && !s->synced; }
 
+namespace {
+
+// Sends what is queued, as far as the line takes it now.
+void Flush() {
+    if (s == nullptr) return;
+    if (kLag != 0) ReleaseLagged();
+    while (s->outAt < s->out.size()) {
+        const int sent = send(s->socket, reinterpret_cast<const char*>(s->out.data() + s->outAt), static_cast<int>(std::min<size_t>(s->out.size() - s->outAt, 1u << 20)), 0);
+        if (sent <= 0) {
+            if (WSAGetLastError() != WSAEWOULDBLOCK) {
+                // While the messages are being read (a core sending from a packet it got), the session cannot go away
+                // under them: the Pump reading them drops it once done.
+                if (pumping) s->broken = true;
+                else Drop(L"Online: a sala caiu; o jogo segue sozinho");
+                return;
+            }
+            break;
+        }
+        s->outAt += static_cast<size_t>(sent);
+    }
+    if (s->outAt == s->out.size()) {
+        s->out.clear();
+        s->outAt = 0;
+    }
+}
+
+}
+
 void Pump() {
     if (s == nullptr) return;
+    if (pumping) {
+        Flush();
+        return;
+    }
+    pumping = true;
+    struct Done { ~Done() { pumping = false; } } done;
     if (s->askAgainAt != 0 && GetTickCount64() >= s->askAgainAt) {
         s->askAgainAt = 0;
         s->lastAgain = GetTickCount64();
@@ -596,26 +709,39 @@ void Pump() {
         return;
     }
     if (s == nullptr) return;
-    while (s->outAt < s->out.size()) {
-        const int sent = send(s->socket, reinterpret_cast<const char*>(s->out.data() + s->outAt), static_cast<int>(std::min<size_t>(s->out.size() - s->outAt, 1u << 20)), 0);
-        if (sent <= 0) {
-            if (WSAGetLastError() != WSAEWOULDBLOCK) {
-                Drop(L"Online: a sala caiu; o jogo segue sozinho");
-                return;
-            }
-            break;
-        }
-        s->outAt += static_cast<size_t>(sent);
+    if (s->broken) {
+        Drop(L"Online: a sala caiu; o jogo segue sozinho");
+        return;
     }
-    if (s->outAt == s->out.size()) {
-        s->out.clear();
-        s->outAt = 0;
-    }
-    if (s->slot == 0) Tune();
+    pumping = false;
+    Flush();
+    if (s != nullptr && s->slot == 0) Tune();
+}
+
+bool Lockstep() { return s != nullptr && !s->hooks.link; }
+bool Linked() { return s != nullptr && s->hooks.link; }
+int Slot() { return s != nullptr ? s->slot : -1; }
+
+void SendPacket(int to, const void* data, size_t size) {
+    if (s == nullptr || s->slot < 0 || size > 65536) return;
+    RangaNet::Writer w(kPacket);
+    w.U8(to < 0 || to >= kPlayers ? 0xFF : static_cast<uint8_t>(to));
+    w.Raw(data, size);
+    Queue(w.Done());
+    Flush();
+}
+
+void SendBlob(uint8_t kind, const void* data, size_t size) {
+    if (s == nullptr || s->slot < 0) return;
+    RangaNet::Writer w(kBlob);
+    w.U8(kind);
+    w.Raw(data, size);
+    Queue(w.Done());
+    Flush();
 }
 
 void Send(const Input& local) {
-    if (s == nullptr || s->slot < 0 || !s->synced) return;
+    if (s == nullptr || s->slot < 0 || !s->synced || s->hooks.link) return;
     s->current = local;
     // Every frame up to the one delay ahead has this player's controls on their way.
     while (s->nextSend <= s->frame + static_cast<uint32_t>(s->delay)) {
@@ -629,7 +755,7 @@ void Send(const Input& local) {
 }
 
 bool Ready() {
-    if (s == nullptr) return true;
+    if (s == nullptr || s->hooks.link) return true;
     bool ready = s->synced;
     if (ready) {
         const auto found = s->frames.find(s->frame);
@@ -650,7 +776,7 @@ const Input& InputOf(unsigned port) {
 }
 
 void FrameDone() {
-    if (s == nullptr) return;
+    if (s == nullptr || s->hooks.link) return;
     // RANGA_ONLINE_DEBUG: how many frames each player had a button down, shown with the checks.
     static int pressed[kPlayers] = {};
     if (const auto ran = s->frames.find(s->frame); ran != s->frames.end()) {
@@ -703,7 +829,7 @@ void FrameDone() {
 }
 
 void Resync() {
-    if (s != nullptr && s->slot == 0) SendState();
+    if (s != nullptr && s->slot == 0 && !s->hooks.link) SendState();
 }
 
 int FriendPing() { return s != nullptr && s->slot == 0 ? s->worstPing : -1; }
@@ -714,6 +840,12 @@ std::wstring Status() {
     if (!s->synced) return L"online: recebendo o jogo do anfitrião";
     int players = 0;
     for (const bool here : s->present) players += here;
+    if (s->hooks.link) {
+        if (players <= 1) return L"ligado: esperando o amigo";
+        std::wstring text = L"ligado: " + std::to_wstring(players) + L" aparelhos";
+        if (s->slot == 0 && s->worstPing >= 0) text += L" (ping " + std::to_wstring(s->worstPing) + L" ms)";
+        return text;
+    }
     if (s->waitingSince != 0 && GetTickCount64() - s->waitingSince > 400) return L"online: esperando o outro jogador";
     if (players <= 1) return L"online: esperando amigos";
     std::wstring text = L"online: " + std::to_wstring(players) + L" jogadores, atraso " + std::to_wstring(s->delay);

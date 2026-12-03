@@ -4528,6 +4528,31 @@ struct Client {
             ImGui::SameLine();
             ImGui::TextDisabled(open ? "qualquer um com o endereço que abrir este jogo senta com você"
                                      : "só entra quem você convidar (convite pelo chat ou pelo menu do jogo)");
+            // The handhelds' two-console play (RetroMain, ranga_ligado): the link cable or the wireless between two
+            // players' own consoles, instead of one console shared.
+            if (game.system == L"GB" || game.system == L"GBA" || game.system == L"NDS") {
+                label("Jogar ligado");
+                bool linked = ReadCoreOption(game, "ranga_ligado") == "sim";
+                if (ImGui::Checkbox("##onlineLinked", &linked)) WriteCoreOption(game, "ranga_ligado", linked ? "sim" : "nao");
+                ImGui::SameLine();
+                ImGui::TextDisabled(linked ? "dois aparelhos ligados, cada um com o seu" : "desligado: um aparelho só, dividido");
+                ImGui::SetCursorPosX(labelWidth);
+                ImGui::PushTextWrapPos(0);
+                if (game.system == L"GB")
+                    ImGui::TextDisabled("Como o cabo do Game Boy: cada um joga o próprio Game Boy, com o próprio save (troca e batalha de Pokémon, "
+                                        "Tetris a dois). Quando o amigo senta, os dois Game Boys reiniciam com o cabo ligado. Os dois têm que "
+                                        "ligar esta opção. Roda no core TGB Dual.");
+                else if (game.system == L"GBA")
+                    ImGui::TextDisabled("Como o adaptador sem fio e o cabo do GBA: cada um joga o próprio GBA, com o próprio save (Union Room de "
+                                        "Pokémon FireRed, LeafGreen e Emerald; o cabo de Ruby, Sapphire e Advance Wars). Os dois têm que ligar "
+                                        "esta opção. Roda no core gpSP, só enquanto estiver ligada.");
+                else
+                    ImGui::TextDisabled("O sem fio do DS entre até 4 aparelhos (Mario Kart, troca de Pokémon), pela internet: todos os DS "
+                                        "rodam juntos em cada PC (core Ranga DS Dois) e só os botões viajam. Cada um vê o seu DS e joga com o "
+                                        "próprio save; a cada amigo que senta entra mais um DS, com o save dele, e todos reiniciam. Todos têm "
+                                        "que ligar esta opção. Com 4 DS o PC precisa ser bom (eles rodam um de cada vez).");
+                ImGui::PopTextWrapPos();
+            }
             label("Atraso");
             if (ImGui::Checkbox("Automático##onlineDelayAuto", &onlineDelayAuto))
                 WriteCoreOption(game, "ranga_online_atraso", onlineDelayAuto ? "auto" : std::to_string(onlineDelay));

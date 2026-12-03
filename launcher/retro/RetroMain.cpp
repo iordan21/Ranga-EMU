@@ -404,6 +404,26 @@ int16_t MouseState(unsigned id);
 // so a game that never asked for it keeps the cursor hidden and the right click on Ranga's menu.
 bool g_netPointer = false;
 
+// Linked play (Netplay::Hooks::link): the core's packet interface (libretro's netpacket, the GBA's gpSP and the DS's
+// melonDS DS), started once the table seats this player and stopped when the line ends.
+retro_netpacket_callback g_netpacket{};
+bool g_netpacketOn = false;
+// The Game Boy link cable at a shared table (TGB Dual: both Game Boys in one core): player 2's save is their own, sent
+// to the host to go in the second Game Boy, and written back here only once a state came with it in (g_gbLinkSaveIn).
+bool g_gbLink = false;
+bool g_gbLinkSaveIn = false;
+// The DS's wireless the same way (Ranga DS Dois, melondsdois_libretro: two DS in one core, their wireless inside it):
+// g_gbLink is on too, the second DS's save going the second Game Boy's way (the core uses the same memory id).
+bool g_dsDual = false;
+std::wstring g_sramPath;
+constexpr uint8_t kBlobGameBoy2Save = 1;
+// TGB Dual's id for the second Game Boy's save (its own subsystem memory id, not in libretro.h).
+constexpr unsigned RETRO_MEMORY_GAMEBOY_2_SRAM = (3u << 8) | RETRO_MEMORY_SAVE_RAM;
+// The save of the console of the player in this seat: the second Game Boy's for seat 1; on the DS (Ranga DS Dois, up to
+// 4 DS) the second, third or fourth DS's for seats 1 to 3, numbered the same way.
+unsigned LinkSaveId(int slot) { return (static_cast<unsigned>(slot + 2) << 8) | RETRO_MEMORY_SAVE_RAM; }
+bool LinkSeat(int slot) { return slot == 1 || (g_dsDual && slot >= 1 && slot <= 3); }
+
 Netplay::Input LocalInput() {
     Netplay::Input input;
     for (unsigned button = 0; button <= RETRO_DEVICE_ID_JOYPAD_R3; ++button) input.mask |= static_cast<uint16_t>(PadButton(0, button) ? 1u << button : 0u);
@@ -524,7 +544,7 @@ int16_t RETRO_CALLCONV InputState(unsigned port, unsigned device, unsigned index
     // The xemu core asks for player 1 as port 2 and player 2 as port 3 (the Xbox's USB port less one, xemu's
     // port_map { 3, 4, 1, 2 }), so its dashboard and games saw no controller on ports 0 and 1.
     if (g_xemuPorts) port = (port + 2) % 4;
-    if (Netplay::Active()) {
+    if (Netplay::Lockstep()) {
         const Netplay::Input& input = Netplay::InputOf(port);
         switch (device & RETRO_DEVICE_MASK) {
             case RETRO_DEVICE_JOYPAD:
@@ -1054,6 +1074,12 @@ bool RETRO_CALLCONV Environment(unsigned command, void* data) {
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
             *static_cast<bool*>(data) = g.optionsChanged;
             g.optionsChanged = false;
+            return true;
+
+        case RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE:
+            // Kept for linked play (StartOnline); a core that offers it plays the usual way everywhere else.
+            if (data != nullptr) g_netpacket = *static_cast<const retro_netpacket_callback*>(data);
+            else g_netpacket = {};
             return true;
 
         // Information the client takes note of without needing it.
@@ -1820,10 +1846,21 @@ struct Saves {
     }
 
     // Writes the game's own save memory when it changed since the last write.
+    // At a shared table only the host's save is its own; player 2 at a Game Boy link table writes the second Game Boy's.
+    // In linked play every player's console, and save, is their own.
+    // A player who sat at someone else's table plays the host's game, save included, to the end of this run: after the
+    // host leaves the game goes on alone, and until 03/12/2026 the host's save was then written over the player's own.
+    bool guest = false;
     void FlushSram() {
-        if (Netplay::Active() && !Netplay::Hosting()) return;
-        const size_t size = g.core.memorySize(RETRO_MEMORY_SAVE_RAM);
-        const auto* memory = static_cast<const unsigned char*>(g.core.memoryData(RETRO_MEMORY_SAVE_RAM));
+        unsigned id = RETRO_MEMORY_SAVE_RAM;
+        if (Netplay::Lockstep() && Netplay::Slot() < 0) return;
+        if (Netplay::Lockstep() && Netplay::Slot() > 0) guest = true;
+        if (guest) {
+            if (!g_gbLink || !g_gbLinkSaveIn || !LinkSeat(Netplay::Slot())) return;
+            id = LinkSaveId(Netplay::Slot());
+        }
+        const size_t size = g.core.memorySize(id);
+        const auto* memory = static_cast<const unsigned char*>(g.core.memoryData(id));
         if (size == 0 || memory == nullptr) return;
         if (written.size() == size && std::memcmp(written.data(), memory, size) == 0) return;
         if (WriteFile(sram, memory, size)) written.assign(memory, memory + size);
@@ -2944,6 +2981,36 @@ struct PendingOnline {
     ULONGLONG until = 0, nextTry = 0;
 } g_pendingOnline;
 
+// The core's packets in linked play (libretro's netpacket): sent at once, whatever the flags (the table is TCP, so
+// reliable and in order, which is what the cores ask for or better).
+void RETRO_CALLCONV NetpacketSend(int, const void* data, size_t size, uint16_t to) {
+    if (data == nullptr || size == 0) return;
+    Netplay::SendPacket(to == RETRO_NETPACKET_BROADCAST ? -1 : static_cast<int>(to), data, size);
+}
+
+// A core waiting for a packet inside its frame (the DS's wireless) reads the network itself.
+void RETRO_CALLCONV NetpacketPoll() { Netplay::Pump(); }
+
+// Player 2 at a Game Boy link table: their save is written back to their own file only once a state from the host
+// brings it in the second Game Boy, as sent. Before that the second Game Boy holds an empty save, which would have
+// overwritten theirs. A player with no save yet has nothing to lose.
+void GameBoy2SaveCheck() {
+    if (g_gbLinkSaveIn || !LinkSeat(Netplay::Slot())) return;
+    const auto save = ReadFile(g_sramPath);
+    const size_t size = g.core.memorySize(LinkSaveId(Netplay::Slot()));
+    const auto* memory = static_cast<const unsigned char*>(g.core.memoryData(LinkSaveId(Netplay::Slot())));
+    if (size == 0 || memory == nullptr) return;
+    if (std::getenv("RANGA_RETRO_DEBUG") != nullptr)
+        Log("[online] %s: conferindo o save (arquivo %zu bytes %02x %02x, aparelho %d %zu bytes %02x %02x)\n",
+            g_dsDual ? "sem fio do DS" : "cabo do Game Boy", save.size(), save.size() > 1 ? save[0] : 0,
+            save.size() > 1 ? save[1] : 0, Netplay::Slot() + 1, size, memory[0], memory[1]);
+    if (save.empty() || (save.size() >= size && std::memcmp(save.data(), memory, size) == 0)) {
+        g_gbLinkSaveIn = true;
+        Log("[online] %s: o seu save está no %s %d; ele grava no seu arquivo\n", g_dsDual ? "sem fio do DS" : "cabo do Game Boy",
+            g_dsDual ? "DS" : "Game Boy", Netplay::Slot() + 1);
+    }
+}
+
 void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool noGame, const std::wstring& title) {
     const auto option = [](const char* key) {
         const auto found = g.overrides.find(key);
@@ -2955,7 +3022,9 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
         ShowMessage(L"Online: falta o endereço da sala; jogando sozinho", 0);
         return;
     }
-    if (g.core.serializeSize() == 0) {
+    // Linked play needs no state: every player's console is their own.
+    const bool linked = option("ranga_ligado") == "sim" && g_netpacket.start != nullptr;
+    if (!linked && g.core.serializeSize() == 0) {
         if (!g_pendingOnline.on) {
             g_pendingOnline = {true, corePath, romPath, title, GetTickCount64() + 60000, 0};
             Log("[online] o core ainda não diz o tamanho do estado: a mesa espera o jogo começar\n");
@@ -2991,15 +3060,85 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
     const std::string delayOption = option("ranga_online_atraso");
     const int delay = delayOption.empty() || delayOption == "auto" ? 0 : std::clamp(std::atoi(delayOption.c_str()), 0, 15);
     Netplay::Hooks hooks;
+    hooks.log = Log;
+    hooks.message = [](const std::wstring& text) { ShowMessage(text, 240); };
+    if (linked) {
+        // Linked play: the table only carries the core's packets. The seat is the core's client id (0 hosts), as
+        // RetroArch numbers them; whoever comes later is told to the host's core (connected / disconnected).
+        hooks.link = true;
+        hooks.seated = [](int slot) {
+            g_netpacket.start(static_cast<uint16_t>(slot), NetpacketSend, NetpacketPoll);
+            g_netpacketOn = true;
+        };
+        hooks.peer = [](int slot, bool here) {
+            if (!g_netpacketOn || !Netplay::Hosting()) return;
+            if (here && g_netpacket.connected != nullptr && !g_netpacket.connected(static_cast<uint16_t>(slot)))
+                Log("[online] o core não aceitou mais um aparelho (lugar %d)\n", slot);
+            if (!here && g_netpacket.disconnected != nullptr) g_netpacket.disconnected(static_cast<uint16_t>(slot));
+        };
+        hooks.packet = [](int from, const void* data, size_t size) {
+            if (g_netpacketOn && g_netpacket.receive != nullptr) g_netpacket.receive(data, size, static_cast<uint16_t>(from));
+        };
+        game += "+ligado";
+        Log("[online] jogar ligado: cada um com o seu aparelho e o seu save; só os pacotes do core viajam\n");
+        Netplay::Start(address, game, option("ranga_online_nome"), 0, hooks, Utf8(title));
+        return;
+    }
     hooks.stateSize = [] { return g.core.serializeSize(); };
     hooks.saveState = [](void* data, size_t size) { return g.core.serialize(data, size); };
     hooks.loadState = [](const void* data, size_t size) {
         const bool loaded = g.core.unserialize(data, size);
         if (loaded) Achievements::Reset();
+        if (loaded && g_gbLink) GameBoy2SaveCheck();
         return loaded;
     };
-    hooks.log = Log;
-    hooks.message = [](const std::wstring& text) { ShowMessage(text, 240); };
+    if (g_gbLink) {
+        // The Game Boy link cable: the table shares one core with both Game Boys. Player 2 sees and hears the second,
+        // and sends their own save for the host to put in it; the host puts it in and both Game Boys start again, as
+        // when the cable goes in before switching them on. A third or fourth player watches both.
+        // The DS's wireless goes the same way (g_dsDual), up to 4 players: each has their own DS, and the host turns
+        // on one more DS when a player sits (only the DS of who is playing run: 4 DS fill a PC's frame).
+        hooks.seated = [](int slot) {
+            if (slot == 0) return;
+            if (g_dsDual) {
+                g.options["rangads2_tela"] = slot <= 3 ? std::to_string(slot + 1) : "ambos";
+            } else {
+                g.options["tgbdual_single_screen_mp"] = slot == 1 ? "player 2 only" : "both players";
+                g.options["tgbdual_audio_output"] = slot == 1 ? "Game Boy #2" : "Both (mixed)";
+            }
+            g.optionsChanged = true;
+            if (!LinkSeat(slot)) return;
+            const auto save = ReadFile(g_sramPath);
+            Netplay::SendBlob(kBlobGameBoy2Save, save.data(), save.size());
+            Log("[online] %s: save do jogador %d enviado ao anfitrião (%zu bytes)\n", g_dsDual ? "sem fio do DS" : "cabo do Game Boy",
+                slot + 1, save.size());
+        };
+        hooks.blob = [](int from, uint8_t kind, const void* data, size_t size) {
+            if (kind != kBlobGameBoy2Save || !LinkSeat(from) || !Netplay::Hosting()) return;
+            if (g_dsDual) {
+                // One more DS for this player (the core reads it on the reset below); never fewer.
+                const auto current = g.options.find("rangads2_aparelhos");
+                const int count = current != g.options.end() ? std::atoi(current->second.c_str()) : 2;
+                g.options["rangads2_aparelhos"] = std::to_string(std::max(count, from + 1));
+            }
+            const size_t room = g.core.memorySize(LinkSaveId(from));
+            void* memory = g.core.memoryData(LinkSaveId(from));
+            if (room != 0 && memory != nullptr && size != 0) std::memcpy(memory, data, std::min(room, size));
+            // A DS game with no save (or a homebrew) still restarts: the new DS has to start with the others.
+            if ((room == 0 || memory == nullptr) && !g_dsDual) {
+                Log("[online] cabo do Game Boy: o core não tem o save do aparelho 2\n");
+                return;
+            }
+            g.core.reset();
+            Netplay::Resync();
+            Log("[online] %s: save do jogador %d no aparelho %d (%zu bytes); todos reiniciaram\n", g_dsDual ? "sem fio do DS" : "cabo do Game Boy",
+                from + 1, from + 1, size);
+            ShowMessage(g_dsDual ? L"Sem fio ligado: o DS " + std::to_wstring(from + 1) + L" entrou com o save do jogador " +
+                                       std::to_wstring(from + 1) + L" e todos reiniciaram"
+                                 : L"Cabo ligado: o save do jogador 2 entrou no Game Boy 2 e os dois reiniciaram", 240);
+        };
+        game += g_dsDual ? "+dois" : "+cabo";
+    }
     if (g_ps2) {
         // The PS2's state holds the picture the graphics card drew, a few pixels apart from PC to PC while the games
         // run the same: the checks compare the PS2's memory (the core's RAM, 32 MB plus the scratchpad).
@@ -3234,6 +3373,45 @@ int RetroMain(int argc, wchar_t** argv) {
         if (coreName.rfind(L"dolphin", 0) == 0) g.overrides["dolphin_main_cpu_thread"] = "disabled";
         if (coreName.rfind(L"pcsx2", 0) == 0) g.overrides["pcsx2_mtvu"] = "disabled";
     }
+    // "Jogar ligado" (ranga_ligado = sim, with the online on): two handhelds linked as by their cable or wireless. The
+    // Game Boy's goes to TGB Dual, both Game Boys in one core at a shared table (player 1 the first, player 2 the
+    // second); the GBA's to gpSP, whose wireless adapter and cable travel as packets between each player's own GBA. The
+    // DS's core has its wireless built in. Each core sits beside the usual one in cores.
+    if (const auto linked = g.overrides.find("ranga_ligado"); linked != g.overrides.end() && linked->second == "sim") {
+        const auto online = g.overrides.find("ranga_online");
+        std::wstring coreName = corePath.substr(corePath.find_last_of(L"\\/") + 1);
+        for (auto& character : coreName) character = static_cast<wchar_t>(towlower(character));
+        const std::wstring folder = corePath.substr(0, corePath.find_last_of(L"\\/") + 1);
+        std::wstring linkCore;
+        if (coreName.rfind(L"gambatte", 0) == 0) linkCore = L"tgbdual_libretro.dll";
+        else if (coreName.rfind(L"mgba", 0) == 0) linkCore = L"gpsp_libretro.dll";
+        // The DS: two DS in one core at a shared table, so the wireless holds over the internet. Without that core, the
+        // DS's own wireless between each player's DS (melonDS DS's packets), which only holds on the same network.
+        else if (coreName.rfind(L"melondsds", 0) == 0 && GetFileAttributesW((folder + L"melondsdois_libretro.dll").c_str()) != INVALID_FILE_ATTRIBUTES)
+            linkCore = L"melondsdois_libretro.dll";
+        if (online == g.overrides.end() || online->second != "ligado") {
+            Log("[retro] jogar ligado pede o online ligado; jogando sozinho\n");
+        } else if (!linkCore.empty() && GetFileAttributesW((folder + linkCore).c_str()) == INVALID_FILE_ATTRIBUTES) {
+            Log("[retro] jogar ligado: falta o core %s; jogando sozinho\n", Utf8(linkCore).c_str());
+        } else if (!linkCore.empty()) {
+            corePath = folder + linkCore;
+            Log("[retro] jogar ligado: core %s\n", Utf8(linkCore).c_str());
+            if (linkCore[0] == L't') {
+                g_gbLink = true;
+                g.overrides["tgbdual_gblink_enable"] = "enabled";
+                // Each player sees and hears their own Game Boy, as on the real ones (StartOnline: player 2's seat).
+                g.overrides["tgbdual_single_screen_mp"] = "player 1 only";
+                g.overrides["tgbdual_audio_output"] = "Game Boy #1";
+            } else if (linkCore[0] == L'm') {
+                g_gbLink = true;
+                g_dsDual = true;
+                // Each player sees and hears their own DS (StartOnline: the other seats). Two DS to start; one more
+                // for each player who sits, up to 4.
+                g.overrides["rangads2_tela"] = "1";
+                g.overrides["rangads2_aparelhos"] = "2";
+            }
+        }
+    }
 
     // Per-monitor DPI awareness, so the picture is not blurred by Windows' scaling (Windows 10 1703 and later).
     using SetAwareness = BOOL(WINAPI*)(HANDLE);
@@ -3327,6 +3505,7 @@ int RetroMain(int argc, wchar_t** argv) {
     std::wstring romName = noGame ? L"sem-jogo" : romPath.substr(romPath.find_last_of(L"\\/") + 1);
     romName = romName.substr(0, romName.find_last_of(L'.'));
     Saves saves{saveDir + L"\\" + romName + L".srm", saveDir + L"\\" + romName + L".state"};
+    g_sramPath = saves.sram;
     saves.LoadSram();
     StartOnline(corePath, romPath, noGame, title);
     StartPing(noGame);
@@ -3454,11 +3633,11 @@ int RetroMain(int argc, wchar_t** argv) {
             if ((picked == kSave || picked == kLoad) && online) ShowMessage(L"Online: estados ficam desligados enquanto joga com amigos", 0);
             else if (picked == kSave) saves.SaveState();
             else if (picked == kLoad) saves.LoadState();
-            else if (picked == kReset && online && !Netplay::Hosting()) ShowMessage(L"Online: só o anfitrião reinicia o jogo", 0);
+            else if (picked == kReset && Netplay::Lockstep() && !Netplay::Hosting()) ShowMessage(L"Online: só o anfitrião reinicia o jogo", 0);
             else if (picked == kReset) {
                 g.core.reset();
                 Achievements::Reset();
-                if (online) Netplay::Resync();
+                if (Netplay::Lockstep()) Netplay::Resync();
             }
             else if (picked == kQuit) g_running = false;
             // The pause leaves no catching up and no stale sound behind.
@@ -3508,10 +3687,16 @@ int RetroMain(int argc, wchar_t** argv) {
         // frame, and PAL games and the PS2's PAL menu ran at about 30 FPS.
         if (g_hwVulkan && (frames > 0 || !g_coreDraws)) RetroVulkan::BeginFrame();
         Netplay::Pump();
+        // Linked play: the core hears the line ended (it may say so on screen) and plays alone from there.
+        if (g_netpacketOn && !Netplay::Active()) {
+            g_netpacketOn = false;
+            if (g_netpacket.stop != nullptr) g_netpacket.stop();
+        }
         PingBar::Tick(Netplay::FriendPing());
         ApplyRumble();
         for (int i = 0; i < frames; ++i) {
-            const bool table = Netplay::Active() && !Netplay::WaitingForState();
+            if (g_netpacketOn && g_netpacket.poll != nullptr) g_netpacket.poll();
+            const bool table = Netplay::Lockstep() && !Netplay::WaitingForState();
             if (table) {
                 Netplay::Send(LocalInput());
                 Netplay::Pump();
@@ -3636,6 +3821,8 @@ int RetroMain(int argc, wchar_t** argv) {
     }
     saves.FlushSram();
     PingBar::Stop();
+    if (g_netpacketOn && g_netpacket.stop != nullptr) g_netpacket.stop();
+    g_netpacketOn = false;
     Netplay::Stop();
     Achievements::Stop();
     Social::Stop();

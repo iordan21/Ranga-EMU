@@ -46,6 +46,16 @@ struct Hooks {
     // The mouse travels with the buttons (Input::pointer). Every player at the table must agree: the game's name says it
     // (StartOnline adds "+ponteiro"), so a Ranga from before, which sends without it, sits at another table.
     bool pointer = false;
+    // Linked play ("ligado", the handhelds' link cable and wireless): every player runs their own console, from their own
+    // save, and only the core's packets travel (libretro's netpacket interface); no state, no shared buttons, no checks.
+    // The game's name says it ("+ligado"), so a table of the same game played the usual way is another table.
+    bool link = false;
+    // A core packet from the player in slot from.
+    void (*packet)(int from, const void* data, size_t size) = nullptr;
+    // A player sat down (here) or left the table, in linked play.
+    void (*peer)(int slot, bool here) = nullptr;
+    // Something of a player's own for the table (SendBlob): the second Game Boy's save, for the host to put in it.
+    void (*blob)(int from, uint8_t kind, const void* data, size_t size) = nullptr;
 };
 
 // Connects to the table server at address ("host:port"; no port is the usual 24873) and sits at the table of game.
@@ -55,6 +65,16 @@ struct Hooks {
 // title: the game's name, for the server's list of who plays what (a server from before it skips it).
 bool Start(const std::string& address, const std::string& game, const std::string& name, int delay, const Hooks& hooks, const std::string& title = "");
 bool Active();
+// At a table that shares one game (the usual online): what the buttons, the saves and the states depend on. False in
+// linked play, where every player's game is their own.
+bool Lockstep();
+bool Linked();
+// This player's seat (0 hosts); -1 before the server answered.
+int Slot();
+// Linked play: a core packet to the player in slot to, or to everyone (to < 0). It goes out at once.
+void SendPacket(int to, const void* data, size_t size);
+// Something of this player's own to the others (Hooks::blob).
+void SendBlob(uint8_t kind, const void* data, size_t size);
 // Not at the table yet (connecting, or a friend waiting for the host's game): the game runs on its own meanwhile, which
 // also gets the core going far enough to take a state (the PS2's picture starts with its first frame).
 bool WaitingForState();
