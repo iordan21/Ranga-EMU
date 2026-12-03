@@ -43,6 +43,10 @@ struct Context {
     PFN_vkGetInstanceProcAddr getInstanceProcAddr = nullptr;
     VkInstance instance = VK_NULL_HANDLE;
     VkSurfaceKHR surface = VK_NULL_HANDLE;
+    // The surface the core is told about when it is not the game window's (Create's coreWidth): a hidden window's, the
+    // size of the core's frame.
+    HWND coreWindow = nullptr;
+    VkSurfaceKHR coreSurface = VK_NULL_HANDLE;
     VkPhysicalDevice gpu = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
     VkQueue queue = VK_NULL_HANDLE;
@@ -171,11 +175,12 @@ bool PickGpu() {
 
 bool CreateDevice(const retro_hw_render_context_negotiation_interface_vulkan* negotiation) {
     retro_vulkan_context context{};
+    const VkSurfaceKHR coreSurface = c.coreSurface != VK_NULL_HANDLE ? c.coreSurface : c.surface;
     if (negotiation != nullptr && negotiation->interface_version >= 2 && negotiation->create_device2 != nullptr) {
-        c.coreMadeDevice = negotiation->create_device2(&context, c.instance, c.gpu, c.surface, c.getInstanceProcAddr, CreateDeviceWrapper, nullptr);
+        c.coreMadeDevice = negotiation->create_device2(&context, c.instance, c.gpu, coreSurface, c.getInstanceProcAddr, CreateDeviceWrapper, nullptr);
     } else if (negotiation != nullptr && negotiation->create_device != nullptr) {
         const char* extensions[] = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-        c.coreMadeDevice = negotiation->create_device(&context, c.instance, c.gpu, c.surface, c.getInstanceProcAddr, extensions, 1, nullptr, 0, nullptr);
+        c.coreMadeDevice = negotiation->create_device(&context, c.instance, c.gpu, coreSurface, c.getInstanceProcAddr, extensions, 1, nullptr, 0, nullptr);
     }
     if (c.coreMadeDevice) {
         c.gpu = context.gpu;
@@ -273,9 +278,34 @@ void Barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayo
     vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 }
 
+// The hidden window behind the core's own surface. Windows keeps a new window within the screen unless its procedure
+// allows more, and the frame (Dolphin's at 3x: 1920x1584) is often taller than the screen.
+LRESULT CALLBACK CoreWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (message == WM_GETMINMAXINFO) {
+        auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
+        info->ptMaxTrackSize = {16384, 16384};
+        info->ptMaxSize = {16384, 16384};
+        return 0;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
 }
 
-bool Create(HWND window, const retro_hw_render_context_negotiation_interface_vulkan* negotiation, LogFunction log) {
+bool CreateCoreSurface(unsigned width, unsigned height) {
+    WNDCLASSW kind{};
+    kind.lpfnWndProc = CoreWindowProc;
+    kind.hInstance = GetModuleHandleW(nullptr);
+    kind.lpszClassName = L"RangaRetroSuperficieDoCore";
+    RegisterClassW(&kind);
+    c.coreWindow = CreateWindowExW(WS_EX_TOOLWINDOW, kind.lpszClassName, L"", WS_POPUP, 0, 0, static_cast<int>(width), static_cast<int>(height),
+                                   nullptr, nullptr, kind.hInstance, nullptr);
+    if (c.coreWindow == nullptr) return false;
+    VkWin32SurfaceCreateInfoKHR info{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR, nullptr, 0, kind.hInstance, c.coreWindow};
+    return vkCreateWin32SurfaceKHR(c.instance, &info, nullptr, &c.coreSurface) == VK_SUCCESS;
+}
+
+}
+
+bool Create(HWND window, const retro_hw_render_context_negotiation_interface_vulkan* negotiation, LogFunction log, unsigned coreWidth, unsigned coreHeight) {
     c.log = log;
     c.loader = LoadLibraryW(L"vulkan-1.dll");
     if (c.loader == nullptr) {
@@ -296,6 +326,7 @@ bool Create(HWND window, const retro_hw_render_context_negotiation_interface_vul
 #undef RANGA_VK_LOAD_INSTANCE
     if (!ok) return false;
     VkWin32SurfaceCreateInfoKHR surfaceInfo{VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR, nullptr, 0, GetModuleHandleW(nullptr), window};
+    if (coreWidth != 0 && coreHeight != 0 && !CreateCoreSurface(coreWidth, coreHeight)) log("[retro] Vulkan: a superfície do core não foi criada; vai a da janela\n");
     if (vkCreateWin32SurfaceKHR(c.instance, &surfaceInfo, nullptr, &c.surface) != VK_SUCCESS || !PickGpu() || !CreateDevice(negotiation)) {
         log("[retro] Vulkan: superfície ou dispositivo não criados\n");
         return false;
@@ -526,6 +557,10 @@ void Destroy(const retro_hw_render_context_negotiation_interface_vulkan* negotia
         c.device = VK_NULL_HANDLE;
     }
     if (c.surface != VK_NULL_HANDLE) vkDestroySurfaceKHR(c.instance, c.surface, nullptr);
+    if (c.coreSurface != VK_NULL_HANDLE) vkDestroySurfaceKHR(c.instance, c.coreSurface, nullptr);
+    if (c.coreWindow != nullptr) DestroyWindow(c.coreWindow);
+    c.coreSurface = VK_NULL_HANDLE;
+    c.coreWindow = nullptr;
     if (c.instance != VK_NULL_HANDLE) vkDestroyInstance(c.instance, nullptr);
     c.surface = VK_NULL_HANDLE;
     c.instance = VK_NULL_HANDLE;

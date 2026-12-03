@@ -702,6 +702,8 @@ Engine LoadEngine(const std::wstring& root, const std::wstring& id) {
         engine.args = L"--core \"" + NativeCorePath(root, *system) + L"\" --rom \"{rom}\" --title \"{title}\" --system \"" + root +
                       L"\\bios\\retroarch\" --saves \"{workspace}\\saves\" --options \"{workspace}\\core-options.ini\" --controls \"" + ControlsFile(root, id) +
                       L"\" --quality " + Quality(root) + L" {fullscreen}";
+        // The Wii's ports hold a Wiimote with its Nunchuk (Dolphin's 769), not a GameCube pad; ranga_wiimote can change it.
+        if (id == L"WII") engine.args += L" --device 769";
         engine.fullscreen = L"--fullscreen";
         for (const auto& preset : system->presets) {
             if (!preset.bios.empty()) engine.bios = root + L"\\bios\\retroarch";

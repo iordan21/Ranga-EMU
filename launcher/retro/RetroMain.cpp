@@ -177,6 +177,9 @@ bool g_preferVulkan = true, g_hwVulkan = false;
 int g_quality = 2;
 const retro_hw_render_context_negotiation_interface_vulkan* g_negotiation = nullptr;
 unsigned g_hwFrameWidth = 0, g_hwFrameHeight = 0;
+// The kind of controller every port gets (--device): the plain pad, or a core's own kind, such as Dolphin's Wiimote +
+// Nunchuk (769) the launcher asks for on the Wii, which the Wii's ranga_wiimote option can change.
+unsigned g_portDevice = RETRO_DEVICE_JOYPAD;
 // A core that draws in the game window itself (RANGA_ENVIRONMENT_GET_WINDOW), and the frame rate it reports.
 bool g_coreDraws = false;
 float g_coreFps = -1;
@@ -395,6 +398,12 @@ int16_t PadAnalog(int port, unsigned index, unsigned id) {
 
 void RETRO_CALLCONV InputPoll() {}
 
+int16_t PointerState(unsigned id);
+int16_t MouseState(unsigned id);
+// The online table carries the mouse (StartOnline, Netplay::Hooks::pointer): only then is it read for the buttons sent,
+// so a game that never asked for it keeps the cursor hidden and the right click on Ranga's menu.
+bool g_netPointer = false;
+
 Netplay::Input LocalInput() {
     Netplay::Input input;
     for (unsigned button = 0; button <= RETRO_DEVICE_ID_JOYPAD_R3; ++button) input.mask |= static_cast<uint16_t>(PadButton(0, button) ? 1u << button : 0u);
@@ -402,6 +411,15 @@ Netplay::Input LocalInput() {
     input.axis[1] = PadAnalog(0, RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
     input.axis[2] = PadAnalog(0, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_X);
     input.axis[3] = PadAnalog(0, RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
+    // The mouse over the picture (sent only at a table that carries it, Netplay::Hooks::pointer).
+    if (!g_netPointer) return input;
+    input.pointer[0] = PointerState(RETRO_DEVICE_ID_POINTER_X);
+    input.pointer[1] = PointerState(RETRO_DEVICE_ID_POINTER_Y);
+    if (PointerState(RETRO_DEVICE_ID_POINTER_PRESSED)) input.pointerBits |= Netplay::kPointerPressed;
+    if (PointerState(RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN)) input.pointerBits |= Netplay::kPointerOffscreen;
+    if (MouseState(RETRO_DEVICE_ID_MOUSE_LEFT)) input.pointerBits |= Netplay::kMouseLeft;
+    if (MouseState(RETRO_DEVICE_ID_MOUSE_RIGHT)) input.pointerBits |= Netplay::kMouseRight;
+    if (MouseState(RETRO_DEVICE_ID_MOUSE_MIDDLE)) input.pointerBits |= Netplay::kMouseMiddle;
     return input;
 }
 
@@ -410,6 +428,9 @@ Netplay::Input LocalInput() {
 std::atomic<int> g_shownX{0}, g_shownY{0}, g_shownW{0}, g_shownH{0};
 // A core asked for the pointer or the mouse: the cursor then stays visible in full screen while it moves (SyncCursor).
 std::atomic<bool> g_wantsPointer{false};
+// A core reads the mouse's right button (Dolphin's Wiimote B with the mouse aiming): the right click is the game's then,
+// and no longer opens Ranga's menu, which stays on Esc and the pad.
+std::atomic<bool> g_coreRightButton{false};
 
 void NoteShownFrame(float x, float y, float w, float h) {
     g_shownX = static_cast<int>(x);
@@ -484,7 +505,9 @@ int16_t MouseState(unsigned id) {
             return static_cast<int16_t>(std::clamp(moved, -0x7fff, 0x7fff));
         }
         case RETRO_DEVICE_ID_MOUSE_LEFT: return (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-        case RETRO_DEVICE_ID_MOUSE_RIGHT: return (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
+        case RETRO_DEVICE_ID_MOUSE_RIGHT:
+            g_coreRightButton = true;
+            return (GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0;
         case RETRO_DEVICE_ID_MOUSE_MIDDLE: return (GetAsyncKeyState(VK_MBUTTON) & 0x8000) != 0;
     }
     return 0;
@@ -511,6 +534,25 @@ int16_t RETRO_CALLCONV InputState(unsigned port, unsigned device, unsigned index
                 if (index == RETRO_DEVICE_INDEX_ANALOG_BUTTON) return id < 16 && ((input.mask >> id) & 1) ? 0x7fff : 0;
                 if (index > RETRO_DEVICE_INDEX_ANALOG_RIGHT || id > RETRO_DEVICE_ID_ANALOG_Y) return 0;
                 return input.axis[index * 2 + id];
+            // Each player's mouse, as it came with their buttons (all zero at a table that does not carry it).
+            case RETRO_DEVICE_POINTER:
+                switch (id) {
+                    case RETRO_DEVICE_ID_POINTER_X: return input.pointer[0];
+                    case RETRO_DEVICE_ID_POINTER_Y: return input.pointer[1];
+                    case RETRO_DEVICE_ID_POINTER_PRESSED: return (input.pointerBits & Netplay::kPointerPressed) != 0;
+                    case RETRO_DEVICE_ID_POINTER_IS_OFFSCREEN: return (input.pointerBits & Netplay::kPointerOffscreen) != 0;
+                    case RETRO_DEVICE_ID_POINTER_COUNT: return (input.pointerBits & Netplay::kPointerOffscreen) == 0;
+                }
+                return 0;
+            case RETRO_DEVICE_MOUSE:
+                switch (id) {
+                    case RETRO_DEVICE_ID_MOUSE_LEFT: return (input.pointerBits & Netplay::kMouseLeft) != 0;
+                    case RETRO_DEVICE_ID_MOUSE_RIGHT:
+                        g_coreRightButton = true;
+                        return (input.pointerBits & Netplay::kMouseRight) != 0;
+                    case RETRO_DEVICE_ID_MOUSE_MIDDLE: return (input.pointerBits & Netplay::kMouseMiddle) != 0;
+                }
+                return 0;
         }
         return 0;
     }
@@ -608,6 +650,76 @@ bool Ps2OwnOption(const std::string& key) {
         "pcsx2_usb_camera", "pcsx2_bios"};
     if (key.rfind("pcsx2_", 0) != 0 || key.rfind("pcsx2_pgs_", 0) == 0 || key.rfind("pcsx2_dev9_", 0) == 0) return true;
     return std::find(std::begin(keys), std::end(keys), key) != std::end(keys);
+}
+
+// The GameCube's and the Wii's (Dolphin's) options that stay each player's at an online table: how the picture is drawn
+// and shown, the logs, and this PC's own devices (rumble, microphones, a real Wiimote, DSU). The rest is the host's:
+// the CPU and DSP, the console's language and screen settings the game reads, the EFB and XFB copies (a game can read
+// them back into its memory), the Wiimote's aim and buttons.
+bool DolphinOwnOption(const std::string& key) {
+    static const char* const keys[] = {"dolphin_renderer", "dolphin_widescreen_hack", "dolphin_aspect_ratio", "dolphin_crop_overscan",
+        "dolphin_efb_scale", "dolphin_shader_compilation_mode", "dolphin_wait_for_shaders", "dolphin_anti_aliasing",
+        "dolphin_pixel_lighting", "dolphin_disable_fog", "dolphin_mods_enabled", "dolphin_force_texture_filtering_mode",
+        "dolphin_max_anisotropy", "dolphin_load_custom_textures", "dolphin_cache_custom_textures", "dolphin_enhance_output_resampling",
+        "dolphin_force_true_color", "dolphin_disable_copy_filter", "dolphin_enhance_hdr_output", "dolphin_efb_scaled_copy",
+        "dolphin_vertex_rounding", "dolphin_fast_texture_sampling", "dolphin_gpu_texture_decoding", "dolphin_osd_enabled",
+        "dolphin_enable_rumble", "dolphin_bluetooth_passthrough", "dolphin_enable_gamecube_mic", "dolphin_hotkey_activate_microphone",
+        "dolphin_wiispeak_enable", "dolphin_wiispeak_muted", "dolphin_wii_logi_microphone_enable", "dolphin_libretro_vfs_enabled",
+        "dolphin_save_load_settings", "dolphin_call_back_audio_method", "dolphin_rush_presentation", "dolphin_early_presentation",
+        "dolphin_precision_frame_timing", "dolphin_emulation_speed", "dolphin_skip_dupe_frames", "dolphin_debug_mode_enabled",
+        "dolphin_wiimote_continuous_scanning", "dolphin_cheats_import"};
+    if (key.rfind("dolphin_", 0) != 0 || key.rfind("dolphin_log_", 0) == 0 || key.rfind("dolphin_dsu_", 0) == 0) return true;
+    return std::find(std::begin(keys), std::end(keys), key) != std::end(keys);
+}
+
+// A guest at an online table takes the host's shared options (Netplay's takeOptions): each one the core can change
+// running goes in; one that needs the game reopened (its description says "(Restart)") is said on screen instead, since
+// the games may part over it. own: the options that stay each player's.
+// Dolphin's options that change nothing until the game is opened again, though their descriptions do not say so: the
+// console's own settings (SYSCONF), which the emulated Wii reads at its start, and the emulator's CPU and DSP. Taken in
+// the middle of a game, the PC goes on with its old value while the host has the new one (the sensor bar, 03/12/2026:
+// the Wiimote's pointer worked out apart on each PC and the game parted every five seconds).
+bool DolphinRestartOption(const std::string& key) {
+    static const char* const keys[] = {"dolphin_sensor_bar_position", "dolphin_language", "dolphin_widescreen", "dolphin_progressive_scan",
+        "dolphin_pal60", "dolphin_cpu_core", "dolphin_main_cpu_thread", "dolphin_main_mmu", "dolphin_fastmem", "dolphin_fastmem_arena",
+        "dolphin_dsp_hle", "dolphin_dsp_jit", "dolphin_skip_gc_bios", "dolphin_alt_gc_ports_on_wii", "dolphin_cheats_enabled",
+        "dolphin_main_load_game_into_memory", "dolphin_disc_based_games_boot_to_wii_menu"};
+    return std::find(std::begin(keys), std::end(keys), key) != std::end(keys);
+}
+
+void TakeHostOptions(const std::vector<std::pair<std::string, std::string>>& options, bool (*own)(const std::string&),
+                     std::vector<std::wstring>& restart, bool (*needsRestart)(const std::string&) = nullptr) {
+    int taken = 0;
+    for (const auto& [key, value] : options) {
+        if (key.rfind("ranga:", 0) == 0 || own(key)) continue;
+        const auto mine = g.options.find(key);
+        if (mine != g.options.end() && mine->second == value) continue;
+        const auto info = g.optionInfo.find(key);
+        if ((needsRestart != nullptr && needsRestart(key)) ||
+            (info != g.optionInfo.end() && info->second.description.find("(Restart)") != std::string::npos)) {
+            Log("[online] opção %s: %s aqui, %s no anfitrião (só muda reabrindo o jogo)\n", key.c_str(),
+                mine != g.options.end() ? mine->second.c_str() : "-", value.c_str());
+            std::string label = info != g.optionInfo.end() && !info->second.description.empty() ? info->second.description : key;
+            if (const size_t cut = label.rfind(" > "); cut != std::string::npos) label = label.substr(cut + 3);
+            if (const size_t cut = label.find(" (Restart)"); cut != std::string::npos) label.resize(cut);
+            restart.push_back(Wide(label));
+            continue;
+        }
+        Log("[online] opção do anfitrião: %s = %s\n", key.c_str(), value.c_str());
+        g.options[key] = value;
+        ++taken;
+    }
+    if (taken > 0) g.optionsChanged = true;
+}
+
+void ShowMessage(const std::wstring& text, unsigned frames);
+
+void SayRestartOptions(const std::vector<std::wstring>& restart) {
+    if (restart.empty()) return;
+    std::wstring text = L"Online: diferente do anfitrião, o jogo pode se separar: ";
+    for (size_t i = 0; i < restart.size(); ++i) text += (i ? L", " : L"") + restart[i];
+    text += L". Deixem igual na página do jogo.";
+    ShowMessage(text, 900);
 }
 
 void ComposePs2Cheats(const std::string& crc) {
@@ -947,8 +1059,17 @@ bool RETRO_CALLCONV Environment(unsigned command, void* data) {
         // Information the client takes note of without needing it.
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
-        case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
         case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
+            // RANGA_RETRO_DEBUG=1: the kinds of controller the core offers on each port, with their numbers.
+            if (std::getenv("RANGA_RETRO_DEBUG") != nullptr && data != nullptr) {
+                const auto* ports = static_cast<const retro_controller_info*>(data);
+                for (unsigned port = 0; ports[port].types != nullptr; ++port)
+                    for (unsigned i = 0; i < ports[port].num_types; ++i)
+                        Log("[retro] controle que o core aceita: porta %u, %u = %s\n", port, ports[port].types[i].id,
+                            ports[port].types[i].desc != nullptr ? ports[port].types[i].desc : "?");
+            }
+            return true;
+        case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
         case RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO:
         case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
             return true;
@@ -1062,6 +1183,9 @@ void RETRO_CALLCONV VideoRefresh(const void* data, unsigned width, unsigned heig
     ++g_statsFrames;
     // A GPU frame is already in the framebuffer; only its size is news.
     if (data == RETRO_HW_FRAME_BUFFER_VALID) {
+        // RANGA_RETRO_DEBUG=1: each new size of the core's GPU frame.
+        if ((width != g_hwFrameWidth || height != g_hwFrameHeight) && std::getenv("RANGA_RETRO_DEBUG") != nullptr)
+            Log("[retro] quadro da GPU: %ux%u\n", width, height);
         g_hwFrameWidth = width;
         g_hwFrameHeight = height;
         g.frameNew = true;
@@ -1604,7 +1728,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             if (message == WM_SYSKEYDOWN) break;
             return 0;
         case WM_RBUTTONUP:
-            g_hotkey = VK_ESCAPE;
+            if (!g_coreRightButton) g_hotkey = VK_ESCAPE;
             return 0;
         case WM_SYSCOMMAND:
             if ((wParam & 0xfff0) == SC_KEYMENU) return 0;
@@ -2810,6 +2934,15 @@ void StartPing(bool noGame) {
     PingBar::Start(g_window, target);
 }
 
+// Online that waits for the core: Dolphin tells its state's size (0 until then) only once its emulation runs, a moment
+// after the game opened, so the table is joined from the main loop as soon as it does (until checked: 60 s at most).
+// Until 03/12/2026 the GameCube and the Wii never went online: the size was asked right after opening and was 0.
+struct PendingOnline {
+    bool on = false;
+    std::wstring corePath, romPath, title;
+    ULONGLONG until = 0, nextTry = 0;
+} g_pendingOnline;
+
 void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool noGame, const std::wstring& title) {
     const auto option = [](const char* key) {
         const auto found = g.overrides.find(key);
@@ -2822,10 +2955,19 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
         return;
     }
     if (g.core.serializeSize() == 0) {
+        if (!g_pendingOnline.on) {
+            g_pendingOnline = {true, corePath, romPath, title, GetTickCount64() + 60000, 0};
+            Log("[online] o core ainda não diz o tamanho do estado: a mesa espera o jogo começar\n");
+            return;
+        }
+        if (GetTickCount64() < g_pendingOnline.until) return;
+        g_pendingOnline.on = false;
         ShowMessage(L"Online: este core não salva estado, então não joga online", 0);
         Log("[online] o core não salva estado\n");
         return;
     }
+    if (g_pendingOnline.on) Log("[online] o core já diz o tamanho do estado: indo para a mesa\n");
+    g_pendingOnline.on = false;
     std::string game = Utf8(corePath.substr(corePath.find_last_of(L"\\/") + 1));
     for (char& c : game) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     {
@@ -2882,7 +3024,6 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
         };
         hooks.takeOptions = [](const std::vector<std::pair<std::string, std::string>>& options) {
             std::vector<std::wstring> restart;
-            int taken = 0;
             for (const auto& [key, value] : options) {
                 if (key == "ranga:bios") {
                     const auto bios = g.options.find("pcsx2_bios");
@@ -2890,39 +3031,13 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
                         Log("[online] BIOS diferente da do anfitrião: %s aqui, %s lá\n", bios->second.c_str(), value.c_str());
                         restart.push_back(L"BIOS (o anfitrião usa " + Wide(value) + L")");
                     }
-                    continue;
+                } else if (key == "ranga:cheats" && value != std::to_string(g_ps2Cheats)) {
+                    Log("[online] cheats ou tela larga diferentes dos do anfitrião\n");
+                    restart.push_back(L"tela larga e cheats");
                 }
-                if (key == "ranga:cheats") {
-                    if (value != std::to_string(g_ps2Cheats)) {
-                        Log("[online] cheats ou tela larga diferentes dos do anfitrião\n");
-                        restart.push_back(L"tela larga e cheats");
-                    }
-                    continue;
-                }
-                if (Ps2OwnOption(key)) continue;
-                const auto mine = g.options.find(key);
-                if (mine != g.options.end() && mine->second == value) continue;
-                const auto info = g.optionInfo.find(key);
-                if (info != g.optionInfo.end() && info->second.description.find("(Restart)") != std::string::npos) {
-                    Log("[online] opção %s: %s aqui, %s no anfitrião (só muda reabrindo o jogo)\n", key.c_str(),
-                        mine != g.options.end() ? mine->second.c_str() : "-", value.c_str());
-                    std::string label = info->second.description;
-                    if (const size_t cut = label.rfind(" > "); cut != std::string::npos) label = label.substr(cut + 3);
-                    if (const size_t cut = label.find(" (Restart)"); cut != std::string::npos) label.resize(cut);
-                    restart.push_back(Wide(label));
-                    continue;
-                }
-                Log("[online] opção do anfitrião: %s = %s\n", key.c_str(), value.c_str());
-                g.options[key] = value;
-                ++taken;
             }
-            if (taken > 0) g.optionsChanged = true;
-            if (!restart.empty()) {
-                std::wstring text = L"Online: diferente do anfitrião, o jogo pode se separar: ";
-                for (size_t i = 0; i < restart.size(); ++i) text += (i ? L", " : L"") + restart[i];
-                text += L". Deixem igual na página do jogo.";
-                ShowMessage(text, 900);
-            }
+            TakeHostOptions(options, Ps2OwnOption, restart);
+            SayRestartOptions(restart);
         };
         hooks.seated = [](int slot) {
             if (slot == 0) return;
@@ -2931,8 +3046,46 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
             Log("[online] cartão de memória: o do anfitrião, só na memória (o seu fica como está)\n");
         };
     }
+    std::wstring coreFile = corePath.substr(corePath.find_last_of(L"\\/") + 1);
+    for (auto& character : coreFile) character = static_cast<wchar_t>(towlower(character));
+    if (coreFile.rfind(L"dolphin", 0) == 0) {
+        // Dolphin's state also holds what the graphics card drew and the GPU's queues, which differ from PC to PC while
+        // the games run the same: the checks compare the console's main memory (MEM1, 24 MB).
+        hooks.checkData = [](size_t* size) -> const void* {
+            *size = g.core.memorySize != nullptr ? g.core.memorySize(RETRO_MEMORY_SYSTEM_RAM) : 0;
+            return *size != 0 && g.core.memoryData != nullptr ? g.core.memoryData(RETRO_MEMORY_SYSTEM_RAM) : nullptr;
+        };
+        // Everything that changes how the game runs is the host's, the kind of controller in the ports too (a Wiimote
+        // with its Nunchuk on one PC and lying down on the other is another game): Wii and GameCube alike.
+        hooks.sharedOptions = [] {
+            std::vector<std::pair<std::string, std::string>> options;
+            for (const auto& [key, value] : g.options) if (!DolphinOwnOption(key)) options.emplace_back(key, value);
+            options.emplace_back("ranga:aparelho", std::to_string(g_portDevice));
+            return options;
+        };
+        hooks.takeOptions = [](const std::vector<std::pair<std::string, std::string>>& options) {
+            std::vector<std::wstring> restart;
+            for (const auto& [key, value] : options) {
+                if (key != "ranga:aparelho") continue;
+                const unsigned device = static_cast<unsigned>(std::strtoul(value.c_str(), nullptr, 10));
+                if (device == g_portDevice) continue;
+                Log("[online] controle do anfitrião: %u (aqui era %u)\n", device, g_portDevice);
+                g_portDevice = device;
+                for (unsigned port = 0; port < kPorts; ++port) g.core.setControllerPort(port, g_portDevice);
+            }
+            TakeHostOptions(options, DolphinOwnOption, restart, DolphinRestartOption);
+            SayRestartOptions(restart);
+        };
+    }
+    // The DS's touch screen and the Wiimote aimed with the mouse: each player's mouse travels with their buttons, at a
+    // table of its own (an older Ranga, which sends no mouse, would read these as broken messages).
+    if (coreFile.rfind(L"dolphin", 0) == 0 || coreFile.rfind(L"melonds", 0) == 0) {
+        hooks.pointer = true;
+        g_netPointer = true;
+        game += "+ponteiro";
+    }
     // Players 3 and 4 need their ports too.
-    for (unsigned port = 2; port < 4; ++port) g.core.setControllerPort(port, RETRO_DEVICE_JOYPAD);
+    for (unsigned port = 2; port < 4; ++port) g.core.setControllerPort(port, g_portDevice);
     Netplay::Start(address, game, option("ranga_online_nome"), delay, hooks, Utf8(title));
 }
 
@@ -2954,6 +3107,7 @@ int RetroMain(int argc, wchar_t** argv) {
         else if (arg == L"--saves" && hasValue) saveDir = argv[++i];
         else if (arg == L"--options" && hasValue) optionsPath = argv[++i];
         else if (arg == L"--controls" && hasValue) ReadControls(argv[++i]);
+        else if (arg == L"--device" && hasValue) g_portDevice = static_cast<unsigned>(_wtoi(argv[++i]));
         else if (arg == L"--quality" && hasValue) {
             const std::wstring level = argv[++i];
             g_quality = level == L"ruim" ? 0 : level == L"fraco" ? 1 : level == L"otimo" ? 3 : 2;
@@ -3051,6 +3205,25 @@ int RetroMain(int argc, wchar_t** argv) {
         };
         g_screenFilter = pick("ranga_filtro", {"nitido", "suave", "crt", "pixel"});
         g_screenScale = pick("ranga_escala", {"preencher", "inteira", "esticar"});
+        // The Wii's controller (only when the launcher asked for a Wiimote): with the Nunchuk unless the player picked
+        // another, since Galaxy, RE4, Metroid and most others ask for it and the sideways games take it too.
+        if (g_portDevice != RETRO_DEVICE_JOYPAD) {
+            static const unsigned kWiimotes[] = {769, 513, 1025, 1};
+            if (const int kind = pick("ranga_wiimote", {"nunchuk", "deitado", "classico", "empe"}); kind > 0 || g.overrides.count("ranga_wiimote") != 0)
+                g_portDevice = kWiimotes[kind];
+            // Aiming with the mouse: the Wiimote's pointer right under the cursor. Measured on Mario Galaxy's file
+            // screen (03/12/2026): with Dolphin's own values it landed 1.3 times farther from the centre and a quarter
+            // of the screen too low; these put the fingertip on the cursor. The sensor bar stays where it is (below):
+            // the console's setting, read when the game starts, so a table whose PCs differ in it goes apart (tested).
+            // A value the player picked stays.
+            if (const auto mode = g.overrides.find("dolphin_ir_mode"); mode != g.overrides.end() && mode->second == "2") {
+                for (const auto& [key, value] : {std::pair<const char*, const char*>{"dolphin_ir_yaw", "19"}, {"dolphin_ir_pitch", "19"},
+                                                 {"dolphin_ir_offset", "18"}}) {
+                    const auto found = g.overrides.find(key);
+                    if (found == g.overrides.end() || found->second == "auto") g.overrides[key] = value;
+                }
+            }
+        }
     }
     // Online play needs a game that runs the same on every PC from the same buttons: the cores' threads that run beside
     // the emulated CPU (Dolphin's dual core, PCSX2's VU1 thread) make it depend on each PC's timing, so they go off.
@@ -3144,7 +3317,7 @@ int RetroMain(int argc, wchar_t** argv) {
     }
     // The core may have put its own last-chance handler in place of Ranga's while loading.
     Ranga::Retro::ReinstallCrashCapture();
-    for (unsigned port = 0; port < kPorts; ++port) g.core.setControllerPort(port, RETRO_DEVICE_JOYPAD);
+    for (unsigned port = 0; port < kPorts; ++port) g.core.setControllerPort(port, g_portDevice);
     g.core.getAvInfo(&g.av);
     Log("[retro] tempo: core carregado aos %.0f ms, jogo lido em %.0f ms (%s, %.1f MB), core abriu o jogo aos %.0f ms\n", coreLoaded,
         romRead - beforeRead, info.need_fullpath ? "o core lê sozinho" : "lido pelo Ranga", romData.size() / 1048576.0, SinceStart());
@@ -3187,7 +3360,13 @@ int RetroMain(int argc, wchar_t** argv) {
     if (g_coreDraws) {
         // The core's renderer owns the window's surface; a swapchain of Ranga's on it would fight it.
     } else if (g_hwActive && g_hwVulkan) {
-        if (!RetroVulkan::Create(g_window, g_negotiation, Log)) {
+        // Dolphin draws its picture to the size of the surface it is given, not to the frame it hands over: it gets a
+        // hidden surface of its frame's size (02/12/2026, Mario Galaxy at 3x filled only two thirds of the screen).
+        std::wstring coreFile = corePath.substr(corePath.find_last_of(L"\\/") + 1);
+        for (auto& character : coreFile) character = static_cast<wchar_t>(towlower(character));
+        const bool frameSizedSurface = coreFile.rfind(L"dolphin", 0) == 0;
+        if (!RetroVulkan::Create(g_window, g_negotiation, Log, frameSizedSurface ? g.av.geometry.base_width : 0u,
+                                 frameSizedSurface ? g.av.geometry.base_height : 0u)) {
             Log("[retro] Vulkan não iniciou; tente --gpu opengl\n");
             return 5;
         }
@@ -3346,6 +3525,13 @@ int RetroMain(int argc, wchar_t** argv) {
             if (table) Netplay::FrameDone();
             Achievements::Frame();
             ++fpsFrames;
+        }
+        // The table, once the core can tell its state's size (StartOnline, PendingOnline); asked twice a second, since
+        // a core may measure its whole state to answer.
+        if (g_pendingOnline.on && GetTickCount64() >= g_pendingOnline.nextTry) {
+            g_pendingOnline.nextTry = GetTickCount64() + 500;
+            const PendingOnline pending = g_pendingOnline;
+            StartOnline(pending.corePath, pending.romPath, false, pending.title);
         }
         // RANGA_RETRO_STATS=1 puts the sound's loudest sample, the device queue and where a loop's time goes (the
         // core's frames, presenting them) in the log every five seconds.

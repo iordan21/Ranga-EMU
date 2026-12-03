@@ -19,7 +19,11 @@ namespace RetroVulkan {
 
 using LogFunction = void (*)(const char* format, ...);
 
-bool Create(HWND window, const retro_hw_render_context_negotiation_interface_vulkan* negotiation, LogFunction log);
+// coreWidth x coreHeight, when given: the core is told about a hidden window's surface of that size instead of the game
+// window's, for a core that draws its picture to the size of the surface it was given rather than to its frame's
+// (Dolphin: at 3x on a 1280x960 window it filled only 1280x960 of its 1920x1584 frame, and the rest showed smeared).
+bool Create(HWND window, const retro_hw_render_context_negotiation_interface_vulkan* negotiation, LogFunction log, unsigned coreWidth = 0,
+            unsigned coreHeight = 0);
 const retro_hw_render_interface_vulkan* Interface();
 // Before retro_run: moves to the next sync index and waits until the GPU is done with it.
 void BeginFrame();

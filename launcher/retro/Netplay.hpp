@@ -21,7 +21,12 @@ namespace Netplay {
 struct Input {
     uint16_t mask = 0;
     int16_t axis[4] = {};
+    // The mouse over the picture, at a table whose Hooks::pointer is on (the DS's touch screen, the Wiimote aimed with
+    // the mouse): libretro's pointer position, and kPointer* bits.
+    int16_t pointer[2] = {};
+    uint8_t pointerBits = 0;
 };
+constexpr uint8_t kPointerPressed = 1, kPointerOffscreen = 2, kMouseLeft = 4, kMouseRight = 8, kMouseMiddle = 16;
 
 struct Hooks {
     size_t (*stateSize)() = nullptr;
@@ -38,6 +43,9 @@ struct Hooks {
     // not how the picture looks): the host's go to whoever joins, before its state, and they take them.
     std::vector<std::pair<std::string, std::string>> (*sharedOptions)() = nullptr;
     void (*takeOptions)(const std::vector<std::pair<std::string, std::string>>& options) = nullptr;
+    // The mouse travels with the buttons (Input::pointer). Every player at the table must agree: the game's name says it
+    // (StartOnline adds "+ponteiro"), so a Ranga from before, which sends without it, sits at another table.
+    bool pointer = false;
 };
 
 // Connects to the table server at address ("host:port"; no port is the usual 24873) and sits at the table of game.

@@ -177,12 +177,18 @@ void Queue(const std::vector<uint8_t>& bytes) { s->out.insert(s->out.end(), byte
 void PutInput(RangaNet::Writer& w, const Input& input) {
     w.U16(input.mask);
     for (const int16_t axis : input.axis) w.I16(axis);
+    if (!s->hooks.pointer) return;
+    for (const int16_t at : input.pointer) w.I16(at);
+    w.U8(input.pointerBits);
 }
 
 Input GetInput(RangaNet::Reader& r) {
     Input input;
     input.mask = r.U16();
     for (int16_t& axis : input.axis) axis = r.I16();
+    if (!s->hooks.pointer) return input;
+    for (int16_t& at : input.pointer) at = r.I16();
+    input.pointerBits = r.U8();
     return input;
 }
 

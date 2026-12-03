@@ -196,6 +196,18 @@ const std::vector<GraphicsOption> kDolphin = {
      "Como os efeitos novos são preparados. Em segundo plano tira as travadas."},
 };
 
+// The Wii: the same picture options, and the Wiimote the player holds (RetroMain --device, ranga_wiimote).
+const std::vector<GraphicsOption> kWii = [] {
+    std::vector<GraphicsOption> options = kDolphin;
+    options.push_back({"Controles", "ranga_wiimote", "Controle do Wii",
+                       {{"auto", "Automático (Wiimote + Nunchuk)"}, {"nunchuk", "Wiimote + Nunchuk"}, {"deitado", "Wiimote deitado"}, {"classico", "Classic Controller"}, {"empe", "Wiimote sozinho, em pé"}},
+                       "Com o Nunchuk serve para quase todos (Mario Galaxy, Resident Evil 4, Metroid, Mario Kart, New Super Mario Bros.). Deitado é para os jogos 2D que só usam o Wiimote de lado. Vale ao reabrir."});
+    options.push_back({"Controles", "dolphin_ir_mode", "Mira do Wiimote",
+                       {{"auto", "Automático (analógico direito)"}, {"1", "Analógico direito"}, {"0", "Analógico direito (move a mira aos poucos)"}, {"2", "Mouse (clique esquerdo é o A)"}},
+                       "Para onde o Wiimote aponta na tela. Com o mouse, a mira fica onde o ponteiro estiver na janela do jogo."});
+    return options;
+}();
+
 const std::vector<GraphicsOption> k3ds = {
     {"Imagem", "citra_resolution_factor", "Resolução",
      {{"auto", "Automático (pela Qualidade)"}, {"1", "1x (240p, original)"}, {"2", "2x (480p)"}, {"3", "3x (720p)"}, {"4", "4x (960p)"}, {"6", "6x (1440p)"}}, "Vale ao reabrir."},
@@ -221,7 +233,7 @@ const std::vector<GraphicsOption>* ConsoleGraphics(const std::wstring& system) {
     static const std::pair<const wchar_t*, const std::vector<GraphicsOption>*> tables[] = {
         {L"NES", &kNes}, {L"SNES", &kSnes}, {L"MD", &kMegaDrive}, {L"SMS", &kMegaDrive}, {L"SEGACD", &kMegaDrive}, {L"PCE", &kPce},
         {L"A2600", &kAtari}, {L"ARCADE", &kArcade}, {L"GBA", &kGba}, {L"GB", &kGb}, {L"SATURN", &kSaturn}, {L"PS1", &kPs1},
-        {L"N64", &kN64}, {L"PSP", &kPsp}, {L"DC", &kDreamcast}, {L"PS2", &kPs2}, {L"PS3", &kPs3}, {L"GC", &kDolphin}, {L"WII", &kDolphin},
+        {L"N64", &kN64}, {L"PSP", &kPsp}, {L"DC", &kDreamcast}, {L"PS2", &kPs2}, {L"PS3", &kPs3}, {L"GC", &kDolphin}, {L"WII", &kWii},
         {L"3DS", &k3ds}, {L"NDS", &kDs},
     };
     for (const auto& [id, table] : tables) {
