@@ -48,6 +48,7 @@
 #include <set>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <cfloat>
 
 #include "imgui.h"
@@ -1732,6 +1733,180 @@ struct Client {
         return L"Firmware do Switch instalado (" + std::to_wstring(found.size()) + L" arquivos).";
     }
 
+    // A PS2 BIOS has its file table (ROMDIR, after RESET) near the start; a 4 MB file without one is something else.
+    static bool LooksLikePs2Bios(const std::filesystem::path& path) {
+        std::ifstream file(path, std::ios::binary);
+        std::string head(64 * 1024, '\0');
+        file.read(head.data(), static_cast<std::streamsize>(head.size()));
+        head.resize(static_cast<size_t>(file.gcount()));
+        return head.find(std::string("RESET\0", 6)) != std::string::npos && head.find("ROMDIR") != std::string::npos;
+    }
+
+    // "Procurar BIOS e firmware": walks the folder the player picks (a pen drive, Downloads, where the dumps are) and
+    // puts in place what each console needs and Ranga recognizes, by the name the core looks for and the size of a
+    // good dump (the PS2's by its ROMDIR); everything else is left alone. Only what MissingFiles asks for: an optional
+    // BIOS or firmware (the DS's, the GBA's) would make players at an online table start differently.
+    // seen counts the files looked at, for the page while it runs.
+    static std::wstring FindAndInstallBios(const std::wstring& root, const std::wstring& folder, std::atomic<size_t>& seen) {
+        namespace fs = std::filesystem;
+        std::error_code error;
+        const fs::path retro = fs::path(root) / L"bios" / L"retroarch";
+        const std::wstring own = Lower((fs::path(root) / L"bios").wstring());
+        std::vector<std::pair<std::wstring, std::vector<std::wstring>>> found; // console, files it gets
+        const auto add = [&found](const std::wstring& console, const std::wstring& path) {
+            for (auto& [name, files] : found) {
+                if (name == console) {
+                    files.push_back(path);
+                    return;
+                }
+            }
+            found.push_back({console, {path}});
+        };
+        std::wstring pup, prodKeys, wiiuKeys;
+        std::map<std::wstring, size_t> ncaFolders;
+        for (fs::recursive_directory_iterator it(folder, fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error)) {
+            // Ranga's own bios folder is where things go, not where they come from.
+            if (it->is_directory(error) && Lower(it->path().wstring()) == own) {
+                it.disable_recursion_pending();
+                continue;
+            }
+            if (!it->is_regular_file(error)) continue;
+            if (++seen > 500000) break;
+            const fs::path& path = it->path();
+            const std::wstring name = Lower(path.filename().wstring());
+            const unsigned long long size = it->file_size(error);
+            if (error) {
+                error.clear();
+                continue;
+            }
+            if (Lower(path.extension().wstring()) == L".nca") {
+                ++ncaFolders[path.parent_path().wstring()];
+                continue;
+            }
+            if (size == 4ull * 1024 * 1024 && LooksLikePs2Bios(path)) add(L"PS2", path.wstring());
+            else if (size == 512 * 1024 && (name == L"scph5500.bin" || name == L"scph5501.bin" || name == L"scph5502.bin")) add(L"PS1", path.wstring());
+            else if (size == 8192 && name == L"disksys.rom") add(L"FDS", path.wstring());
+            else if (name == L"ps3updat.pup" && size > 100ull * 1024 * 1024) pup = path.wstring();
+            else if (name == L"prod.keys" && prodKeys.empty()) prodKeys = path.wstring();
+            else if (name == L"keys.txt" && size < 64 * 1024 && wiiuKeys.empty()) {
+                // Cemu's keys: lines that start with 32 hex digits.
+                const std::string text = ReadBytes(path.wstring());
+                size_t hex = 0;
+                for (char c : text.substr(0, 32)) hex += std::isxdigit(static_cast<unsigned char>(c)) ? 1 : 0;
+                if (hex == 32) wiiuKeys = path.wstring();
+            } else {
+                for (const auto& rule : BiosRules()) {
+                    for (const wchar_t* wanted : rule.names) {
+                        if (name == Lower(wanted)) add(rule.system, path.wstring());
+                    }
+                }
+            }
+        }
+
+        std::wstring report;
+        const auto line = [&report](const std::wstring& text) { report += (report.empty() ? L"" : L"\n") + text; };
+        // A file already there at the same size is left as it is.
+        const auto same = [&error](const fs::path& from, const fs::path& to) {
+            return fs::exists(to, error) && fs::file_size(to, error) == fs::file_size(from, error);
+        };
+        for (const auto& [console, files] : found) {
+            if (const BiosRule* rule = BiosRuleFor(console)) {
+                std::vector<std::wstring> fresh;
+                for (const auto& file : files) {
+                    std::wstring as = fs::path(file).filename().wstring();
+                    for (const wchar_t* wanted : rule->names) if (Lower(as) == Lower(wanted)) as = wanted;
+                    if (!same(file, retro / rule->folder / as)) fresh.push_back(file);
+                }
+                if (fresh.empty()) line(Wide(FindSystem(console) ? FindSystem(console)->name : Utf8(console)) + L": já estava tudo no lugar.");
+                else {
+                    std::wstring result = InstallBios(root, *rule, fresh);
+                    if (result.rfind(L"Colocado: ", 0) == 0) result = L"colocado " + result.substr(10);
+                    line(Wide(FindSystem(console) ? FindSystem(console)->name : Utf8(console)) + L": " + result);
+                }
+                continue;
+            }
+            // The PS1 (only RetroArch's Beetle core asks for it) and the Famicom Disk System: in bios\retroarch itself.
+            std::wstring placed;
+            for (const auto& file : files) {
+                const fs::path to = retro / fs::path(file).filename();
+                if (same(file, to)) continue;
+                fs::create_directories(retro, error);
+                if (fs::copy_file(file, to, fs::copy_options::overwrite_existing, error)) placed += (placed.empty() ? L"" : L", ") + to.filename().wstring();
+            }
+            const std::wstring label = console == L"PS1" ? L"PlayStation" : L"Famicom Disk System";
+            line(label + L": " + (placed.empty() ? L"já estava tudo no lugar." : L"colocado " + placed + L"."));
+        }
+        if (!prodKeys.empty()) {
+            const fs::path keys = retro / L"eden" / L"keys" / L"prod.keys";
+            line(L"Switch: " + (same(prodKeys, keys) ? std::wstring(L"a prod.keys já estava no lugar.") : InstallSwitch(root, Setup::SwitchKeys, prodKeys)));
+        }
+        // The firmware is the folder with the most .nca files, and a whole one (a game has a handful, a firmware hundreds).
+        std::wstring firmware;
+        size_t most = 0;
+        for (const auto& [where, count] : ncaFolders) {
+            if (count > most) {
+                most = count;
+                firmware = where;
+            }
+        }
+        if (most >= 100) {
+            // Over another version the two would mix; changing it is the Instalar firmware button's.
+            bool installed = false;
+            for (fs::directory_iterator it(retro / L"eden" / L"nand" / L"system" / L"Contents" / L"registered", error), end; !error && it != end && !installed; it.increment(error))
+                installed = Lower(it->path().extension().wstring()) == L".nca";
+            error.clear();
+            if (installed)
+                line(L"Switch: já tem firmware instalado; para trocar de versão use o botão Instalar firmware do Switch.");
+            else
+                line(L"Switch: " + InstallSwitch(root, Setup::SwitchFirmware, firmware));
+        }
+        if (!wiiuKeys.empty()) {
+            const fs::path to = retro / L"Cemu" / L"keys.txt";
+            if (fs::exists(to, error)) {
+                line(L"Wii U: a keys.txt já estava no lugar (não foi trocada).");
+            } else {
+                fs::create_directories(to.parent_path(), error);
+                line(fs::copy_file(wiiuKeys, to, error) ? L"Wii U: keys.txt colocada." : L"Wii U: não deu para copiar a keys.txt: " + Wide(error.message()) + L".");
+            }
+        }
+        if (!pup.empty()) {
+            if (fs::exists(retro / L"rpcs3" / L"dev_flash" / L"vsh" / L"module" / L"vsh.self", error))
+                line(L"PS3: o firmware já estava instalado.");
+            else
+                line(L"PS3: " + InstallPs3Firmware(root, pup));
+        }
+        if (report.empty()) {
+            return L"Nada reconhecido em " + std::to_wstring(seen.load()) +
+                   L" arquivos. O Ranga reconhece: BIOS do PS2 (4 MB), do Sega CD, do Saturn, do PS1 (scph5500/5501/5502), arquivos do Xbox, "
+                   L"prod.keys e firmware do Switch, PS3UPDAT.PUP e keys.txt do Wii U.";
+        }
+        return report;
+    }
+
+    std::atomic<size_t> biosSeen{0};
+
+    void StartFindBios() {
+        if (setupBusy) return;
+        const std::wstring folder = PickPath(L"Escolha a pasta onde estão a BIOS, o firmware ou as chaves", nullptr, nullptr);
+        if (folder.empty()) return;
+        if (setupThread.joinable()) setupThread.join();
+        setupBusy = true;
+        biosSeen = 0;
+        {
+            std::lock_guard guard(setupLock);
+            setupResult.clear();
+        }
+        setupThread = std::thread([this, folder, root = library.Root()] {
+            const std::wstring result = FindAndInstallBios(root, folder, biosSeen);
+            {
+                std::lock_guard guard(setupLock);
+                setupResult = result;
+            }
+            missingAt = 0;
+            setupBusy = false;
+        });
+    }
+
     void StartBiosSetup(const BiosRule& rule) {
         if (setupBusy) return;
         const std::vector<std::wstring> chosen = PickFiles(rule.title);
@@ -1767,6 +1942,22 @@ struct Client {
         });
     }
 
+    // Procurar BIOS e firmware, with what it is doing beside it and, below, how it went.
+    void FindBiosButton() {
+        ImGui::BeginDisabled(setupBusy);
+        if (ImGui::Button("Procurar BIOS e firmware...")) StartFindBios();
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if (setupBusy) ImGui::TextDisabled("%s %zu", Idioma::Tr("Procurando... arquivos vistos:"), biosSeen.load());
+        else ImGui::TextDisabled("Escolha uma pasta: o Ranga acha a BIOS, o firmware e as chaves dos seus consoles e põe cada um no lugar certo.");
+        std::lock_guard guard(setupLock);
+        if (!setupBusy && !setupResult.empty()) {
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextUnformatted(Utf8(setupResult).c_str());
+            ImGui::PopTextWrapPos();
+        }
+    }
+
     // Under the "Falta ..." warning: the buttons that put the missing piece in place, and how the last one went.
     void SetupButtons(const std::wstring& system, float scale, bool missing) {
         const BiosRule* bios = BiosRuleFor(system);
@@ -1797,6 +1988,9 @@ struct Client {
             ImGui::TextDisabled("As chaves e o firmware saem do seu próprio Switch; o Ranga só os coloca no lugar certo.");
             ImGui::TextDisabled("Recomendado: as chaves e o firmware tirados juntos do mesmo Switch (a mesma versão).");
         }
+        if (ImGui::Button("Procurar BIOS e firmware...", ImVec2(0, 34 * scale))) StartFindBios();
+        ImGui::SameLine();
+        ImGui::TextDisabled("Ou escolha uma pasta e o Ranga acha sozinho.");
         ImGui::EndDisabled();
         if (setupBusy) ImGui::TextDisabled("Instalando...");
         std::lock_guard guard(setupLock);
@@ -6450,6 +6644,8 @@ struct Client {
             ShowRing();
         }
         if (ImGui::Button("Voltar")) enginesPage = false;
+        ImGui::SameLine();
+        FindBiosButton();
         ImGui::Dummy(ImVec2(0, 4 * scale));
         bool filesTab = false, backupTab = false, languageTab = false;
         if (ImGui::BeginTabBar("##enginesTabs")) {
@@ -10730,7 +10926,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // used to end there, saying nothing, and nothing was published). It reads the installed files, which an open
     // Ranga does not lock.
     const bool publishing = commandLine != nullptr && (wcsstr(commandLine, L"--publicar") != nullptr || wcsstr(commandLine, L"--assinar-catalogo") != nullptr ||
-                                                       wcsstr(commandLine, L"--cifrar-chave") != nullptr || wcsstr(commandLine, L"--testar-consoles") != nullptr);
+                                                       wcsstr(commandLine, L"--cifrar-chave") != nullptr || wcsstr(commandLine, L"--testar-consoles") != nullptr ||
+                                                       wcsstr(commandLine, L"--procurar-bios ") != nullptr);
     if (single != nullptr && GetLastError() == ERROR_ALREADY_EXISTS && _wgetenv(L"RANGA_CLIENT_TEST_INPUT") == nullptr && !publishing) {
         if (HWND existing = FindWindowW(kWindowClass, nullptr)) {
             ShowWindow(existing, SW_RESTORE);
@@ -10808,6 +11005,23 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
                                            : error.c_str(),
                     kAppName, MB_OK | (error.empty() ? MB_ICONINFORMATION : MB_ICONWARNING));
         return error.empty() ? 0 : 1;
+    }
+    // RangaEmu.exe --procurar-bios <pasta>: the Procurar BIOS e firmware button without the window, for tests; the
+    // report goes to salas\procurar-bios.log.
+    if (commandLine != nullptr) {
+        if (const wchar_t* at = wcsstr(commandLine, L"--procurar-bios ")) {
+            std::wstring folder = at + 16;
+            if (!folder.empty() && folder.front() == L'"') folder = folder.substr(1, folder.find(L'"', 1) - 1);
+            std::atomic<size_t> seen{0};
+            const std::wstring report = Client::FindAndInstallBios(root, folder, seen);
+            MakeFolders(root + L"\\salas");
+            if (FILE* file = _wfopen((root + L"\\salas\\procurar-bios.log").c_str(), L"wb")) {
+                const std::string text = Utf8(report) + "\n";
+                std::fwrite(text.data(), 1, text.size(), file);
+                std::fclose(file);
+            }
+            return 0;
+        }
     }
     // RangaEmu.exe --testar-consoles: every console's first game opens, plays a few seconds and closes (ConsoleTest.hpp);
     // the report goes to salas\teste-consoles.log. --publicar runs it first and stops on a failure (--sem-teste skips it).

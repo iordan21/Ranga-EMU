@@ -7060,3 +7060,28 @@ Alguns códigos de 60 FPS só funcionam com o processador do PS2 acelerado; no A
 Some 60 FPS codes only work with the PS2 processor sped up; on Automatic, Ranga uses what the code asks for. Speeding up is heavier on the PC. Takes effect on reopening.
 Некоторые коды 60 FPS работают только с ускоренным процессором PS2; в режиме «Автоматически» Ranga ставит то, что просит код. Ускорение нагружает ПК. Действует после перезапуска.
 Algunos códigos de 60 FPS solo funcionan con el procesador de PS2 acelerado; en Automático Ranga usa lo que pide el código. Acelerar pesa en el PC. Vale al volver a abrir.
+
+Procurar BIOS e firmware...
+Find BIOS and firmware...
+Найти BIOS и прошивку...
+Buscar BIOS y firmware...
+
+Procurando... arquivos vistos:
+Searching... files checked:
+Поиск... проверено файлов:
+Buscando... archivos revisados:
+
+Escolha uma pasta: o Ranga acha a BIOS, o firmware e as chaves dos seus consoles e põe cada um no lugar certo.
+Pick a folder: Ranga finds your consoles' BIOS, firmware and keys and puts each one in the right place.
+Выберите папку: Ranga найдёт BIOS, прошивки и ключи ваших консолей и разложит всё по местам.
+Elige una carpeta: Ranga encuentra la BIOS, el firmware y las claves de tus consolas y pone cada uno en su lugar.
+
+Ou escolha uma pasta e o Ranga acha sozinho.
+Or pick a folder and Ranga finds it by itself.
+Или выберите папку, и Ranga найдёт всё сам.
+O elige una carpeta y Ranga lo encuentra solo.
+
+Escolha a pasta onde estão a BIOS, o firmware ou as chaves
+Choose the folder with the BIOS, firmware or keys
+Выберите папку с BIOS, прошивкой или ключами
+Elige la carpeta donde están la BIOS, el firmware o las claves
