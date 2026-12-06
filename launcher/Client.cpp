@@ -1789,11 +1789,19 @@ struct Client {
             else if (name == L"ps3updat.pup" && size > 100ull * 1024 * 1024) pup = path.wstring();
             else if (name == L"prod.keys" && prodKeys.empty()) prodKeys = path.wstring();
             else if (name == L"keys.txt" && size < 64 * 1024 && wiiuKeys.empty()) {
-                // Cemu's keys: lines that start with 32 hex digits.
+                // Cemu's keys: a line that starts with 32 hex digits, under Cemu's own "#" comments. The one marked
+                // "example key" comes in Cemu's empty keys.txt and opens nothing.
                 const std::string text = ReadBytes(path.wstring());
-                size_t hex = 0;
-                for (char c : text.substr(0, 32)) hex += std::isxdigit(static_cast<unsigned char>(c)) ? 1 : 0;
-                if (hex == 32) wiiuKeys = path.wstring();
+                for (size_t start = 0; start < text.size() && wiiuKeys.empty();) {
+                    size_t stop = text.find('\n', start);
+                    if (stop == std::string::npos) stop = text.size();
+                    const std::string row = text.substr(start, stop - start);
+                    start = stop + 1;
+                    size_t hex = 0;
+                    while (hex < row.size() && hex < 32 && std::isxdigit(static_cast<unsigned char>(row[hex]))) ++hex;
+                    if (hex == 32 && (row.size() == 32 || !std::isxdigit(static_cast<unsigned char>(row[32]))) && row.find("example") == std::string::npos)
+                        wiiuKeys = path.wstring();
+                }
             } else {
                 for (const auto& rule : BiosRules()) {
                     for (const wchar_t* wanted : rule.names) {
