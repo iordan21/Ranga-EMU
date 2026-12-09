@@ -17,6 +17,7 @@
 #include "Achievements.hpp"
 #include "Social.hpp"
 #include "Queda.hpp"
+#include "Ps2Rede.hpp"
 #include "../ControleDb.hpp"
 #include "../PadsHid.hpp"
 // The captures' PNG (F12), kept to this file.
@@ -3689,6 +3690,45 @@ int RetroMain(int argc, wchar_t** argv) {
             std::string accepted;
             for (const auto& [value, label] : g.optionInfo[key].values) accepted += (accepted.empty() ? "" : "|") + value;
             Log("[option] %s = %s  [%s]\n", key.c_str(), g.options[key].c_str(), accepted.c_str());
+        }
+    }
+
+    // The PS2's network adaptor (pcsx2_dev9_eth, the "Rede do jogo" box on the game's page) is for the game's own online.
+    // At a Ranga table it stays off: the PCs play one console in lockstep, and each reaching the internet on its own
+    // would tell the game different things and split them apart.
+    const auto ps2Option = [](const char* key) {
+        const auto found = g.options.find(key);
+        return found != g.options.end() ? found->second : std::string();
+    };
+    if (g_ps2 && !noGame && ps2Option("pcsx2_dev9_eth") == "enabled") {
+        const auto table = g.overrides.find("ranga_online");
+        if (table != g.overrides.end() && table->second == "ligado") {
+            g.options["pcsx2_dev9_eth"] = "disabled";
+            Log("[retro] PS2 na mesa online: adaptador de rede desligado nesta partida\n");
+        }
+    }
+    // With the adaptor on, the PS2's network configuration (BWNETCNF, the adaptor with automatic IP) on the slot 1 card,
+    // before the core opens it: an online game then finds one without the player going through another game's network
+    // wizard. Only when the card has none; a card in use gets a copy first (Ps2Rede.cpp). ranga_ps2_rede_cartao =
+    // disabled turns it off.
+    if (g_ps2 && !noGame && ps2Option("pcsx2_dev9_eth") == "enabled") {
+        const auto off = g.overrides.find("ranga_ps2_rede_cartao");
+        if (off == g.overrides.end() || off->second != "disabled") {
+            const auto option = ps2Option;
+            const std::wstring pcsx2 = Wide(g.systemDir) + L"\\pcsx2";
+            std::wstring card;
+            if (option("pcsx2_shared_memory_cards") == "disabled") {
+                // The core's per-game card: the content's name in the saves folder (main.c, VMManager.c).
+                std::wstring name = romPath.substr(romPath.find_last_of(L"\\/") + 1);
+                if (const size_t dot = name.find_last_of(L'.'); dot != std::wstring::npos) name.resize(dot);
+                card = Wide(g.saveDir) + L"\\" + name + L".ps2";
+            } else {
+                CreateDirectoryW(pcsx2.c_str(), nullptr);
+                CreateDirectoryW((pcsx2 + L"\\memcards").c_str(), nullptr);
+                card = pcsx2 + L"\\memcards\\Mcd001.ps2";
+            }
+            const std::string bios = option("pcsx2_bios");
+            Log("[retro] PS2, rede no cartão: %s\n", ps2rede::Preparar(card, bios.empty() ? L"" : pcsx2 + L"\\bios\\" + Wide(bios)).c_str());
         }
     }
 

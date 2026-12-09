@@ -105,7 +105,7 @@ if(WIN32)
     # miniz's compressor too: the online tables send the host's state packed with it (launcher/retro/Netplay.cpp).
     set(MINIZ_DEFLATE_APIS ON CACHE BOOL "" FORCE)
     add_subdirectory(${CMAKE_SOURCE_DIR}/3rdparty/libchdr ${CMAKE_BINARY_DIR}/libchdr EXCLUDE_FROM_ALL)
-    add_executable(RangaRetro WIN32 launcher/retro/RetroMain.cpp launcher/retro/VulkanVideo.cpp launcher/retro/Netplay.cpp launcher/retro/Achievements.cpp launcher/retro/ChdReader.cpp launcher/retro/Social.cpp launcher/retro/Queda.cpp launcher/retro/PingBar.cpp launcher/Http.cpp launcher/ControleDb.cpp launcher/retro/retro.rc)
+    add_executable(RangaRetro WIN32 launcher/retro/RetroMain.cpp launcher/retro/VulkanVideo.cpp launcher/retro/Netplay.cpp launcher/retro/Achievements.cpp launcher/retro/ChdReader.cpp launcher/retro/Social.cpp launcher/retro/Queda.cpp launcher/retro/PingBar.cpp launcher/retro/Ps2Rede.cpp launcher/Http.cpp launcher/ControleDb.cpp launcher/retro/retro.rc)
     set_target_properties(RangaRetro PROPERTIES OUTPUT_NAME ranga_retro)
     target_include_directories(RangaRetro PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/libchdr/deps/miniz-3.1.2 ${CMAKE_SOURCE_DIR}/3rdparty/libretro ${CMAKE_SOURCE_DIR}/3rdparty/Vulkan-Headers/include ${CMAKE_SOURCE_DIR}/3rdparty/stb)
     target_compile_definitions(RangaRetro PRIVATE UNICODE _UNICODE)

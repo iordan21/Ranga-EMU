@@ -4330,6 +4330,7 @@ struct Client {
         if (game.system == L"PSP" && EngineFor(game.system).native) PspOnlineSection(game, label, scale);
         if (game.system == L"3DS" && EngineFor(game.system).native) Room3dsSection(game, label, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3OnlineSection(game, label, labelWidth, scale);
+        if (game.system == L"PS2" && EngineFor(game.system).native) Ps2NetSection(game, label, labelWidth, scale);
         if (game.system == L"PS2" && EngineFor(game.system).native) Ps2CheatsSection(game, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3ToolsSection(game, labelWidth, scale);
         if (game.system == L"PS3" && EngineFor(game.system).native) Ps3PatchesSection(game, labelWidth, scale);
@@ -4844,6 +4845,32 @@ struct Client {
     // The Xbox's System Link (its LAN play) over the internet or the house: xemu sends the Xbox's network frames to
     // the hub of the PC that hosts (ranga-sala --hub-xbox, UDP 24875 beside the classics' server) and the hub passes
     // them to the others. A playit UDP tunnel to that port carries it to friends far away.
+    // The PS2's network adaptor, for a game's own online (SOCOM, Burnout and the like, on fan servers): off by default,
+    // as it is only good to those games. On, ranga_retro also puts the network configuration on the memory card when the
+    // card has none (Ps2Rede.cpp), and keeps the adaptor off at a Ranga table.
+    template <typename Label> void Ps2NetSection(const Game& game, Label& label, float labelWidth, float scale) {
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::Separator();
+        ImGui::Dummy(ImVec2(0, 2 * scale));
+        const bool running = runner.Busy() && runner.TitleId() == game.titleId;
+        ImGui::BeginDisabled(running);
+        bool on = ReadCoreOption(game, "pcsx2_dev9_eth") == "enabled";
+        label("Rede do jogo");
+        if (ImGui::Checkbox("##ps2Net", &on)) WriteCoreOption(game, "pcsx2_dev9_eth", on ? "enabled" : "disabled");
+        ImGui::SameLine();
+        ImGui::TextDisabled(on ? "ligada: o PS2 tem o adaptador de rede" : "desligada");
+        if (on) {
+            ImGui::SetCursorPosX(labelWidth);
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("Para o online do próprio jogo (o modo online no menu dele). O Ranga grava a configuração de rede "
+                                "\"Ranga\" no memory card se ele não tiver uma, guardando antes uma cópia do cartão. Na mesa online "
+                                "do Ranga a rede fica desligada.");
+            ImGui::PopTextWrapPos();
+        }
+        ImGui::EndDisabled();
+        if (running) ImGui::TextDisabled("Feche o jogo para mudar a rede.");
+    }
+
     template <typename Label> void XboxOnlineSection(const Game& game, Label& label, float labelWidth, float scale) {
         ImGui::Dummy(ImVec2(0, 6 * scale));
         ImGui::Separator();
