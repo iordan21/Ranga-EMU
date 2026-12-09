@@ -75,7 +75,8 @@ std::vector<System> MakeSystems() {
                 SdlPad(L"inis\\PCSX2.ini")),
            L"ps2"},
           RetroArch(L"pcsx2", L"retroarch")},
-         "Precisa da BIOS tirada do seu PS2 (arquivo de 4 MB): no nativo em bios\\retroarch\\pcsx2\\bios, no PCSX2 em bios\\ps2."},
+         "No nativo não precisa de BIOS: o Ranga traz a dele, feita do zero (nada da Sony). No PCSX2 precisa da BIOS tirada do "
+         "seu PS2 (arquivo de 4 MB) em bios\\ps2."},
         {L"PS1", "PlayStation", {L".cue", L".chd", L".pbp", L".bin", L".iso", L".img", L".ccd", L".mds", L".ecm", L".m3u"}, false,
          {{L"DuckStation", L"duckstation", L"-batch {fullscreen} -- \"{rom}\"", L"-fullscreen",
            Join({{L"settings.ini", "Main", "SetupWizardIncomplete", "false"},
@@ -912,8 +913,7 @@ std::wstring MissingFiles(const std::wstring& root, const std::wstring& id, cons
     const std::wstring shown = folders.front();
     const std::wstring ext = Extension(rom);
 
-    if (core == L"pcsx2" && !inSystem([&](const std::wstring& f) { return HasMatch(f + L"\\pcsx2\\bios\\*", {4 * kMiB}); }))
-        return L"Falta a BIOS do PS2 (um arquivo de 4 MB, do seu próprio PS2). Use o botão Escolher BIOS do PS2, aqui embaixo.";
+    // The native PS2 needs nothing: ranga_retro brings Ranga's own BIOS (retro.rc) and puts it in place.
     if (core.empty() && id == L"PS2" && !engine.bios.empty() && !HasMatch(engine.bios + L"\\*", {4 * kMiB}))
         return Missing(L"a BIOS do PS2 (um arquivo de 4 MB)", engine.bios);
     // DuckStation also boots from a PS2 BIOS; in native mode Ranga brings its own PS1 BIOS.

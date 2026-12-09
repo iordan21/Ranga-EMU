@@ -1,2 +1,6 @@
 // The game window's icon: Ranga's own (launcher/icon/make_icon.py draws it).
 1 ICON "../ranga.ico"
+// The PS2's BIOS, Ranga's own (C:\projetos\ranga-bios-ps2, nothing from Sony; the IOP's modules are the PS2SDK's,
+// under the Academic Free License in ps2bios\LICENSE-PS2SDK.txt). ranga_retro puts it in the PS2's BIOS folder, so a PS2
+// game needs no BIOS from the player's console. Inside the exe, as an update carries only the programs and the cores.
+RANGA_BIOS_PS2 RCDATA "ps2bios/ranga-bios-ps2.bin"

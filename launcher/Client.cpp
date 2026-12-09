@@ -1567,7 +1567,7 @@ struct Client {
     static const std::vector<BiosRule>& BiosRules() {
         static const std::vector<BiosRule> rules = {
             {L"PS2", "Escolher BIOS do PS2...", L"Escolha a BIOS do seu PS2 (um arquivo de 4 MB)", L"pcsx2\\bios", {}, 4ull * 1024 * 1024,
-             "Recomendada: a do seu PS2; se tiver várias, a SCPH-70012 (americana, versão 12), a mais compatível."},
+             "Não precisa: o Ranga já traz a BIOS dele e usa ela em todo jogo. Uma do seu PS2 só fica disponível para escolher."},
             {L"SEGACD", "Escolher BIOS do Sega CD...", L"Escolha a BIOS do seu Sega CD", L"", {L"bios_CD_U.bin", L"bios_CD_E.bin", L"bios_CD_J.bin"}, 0,
              "Recomendada: a da região dos seus jogos (bios_CD_U = EUA, bios_CD_E = Europa, bios_CD_J = Japão)."},
             {L"SATURN", "Escolher BIOS do Saturn...", L"Escolha a BIOS do seu Saturn", L"", {L"mpr-17933.bin", L"sega_101.bin"}, 0,
