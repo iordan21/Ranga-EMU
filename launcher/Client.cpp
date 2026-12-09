@@ -3392,11 +3392,11 @@ struct Client {
         gridMoved = true;
     }
 
-    // The consoles whose own system opens with no game, as tested on 13/10/2026: the PS2's menu (with its BIOS), the
-    // dashboard on the Xbox's hard disk, the Switch's Mii editor. The others show nothing without a game or need files
-    // from the console that are not there (the DS firmware, the Dreamcast BIOS).
+    // The consoles whose own system opens with no game, as tested on 13/10/2026: the dashboard on the Xbox's hard disk,
+    // the Switch's Mii editor. The PS2 no longer: Ranga's own BIOS (1.9.7) has no menu, it only starts games. The
+    // others show nothing without a game or need files from the console that are not there (the DS firmware, the
+    // Dreamcast BIOS).
     static const char* SystemButton(const std::wstring& id) {
-        if (id == L"PS2") return "Abrir o menu do PS2";
         if (id == L"XBOX") return "Abrir o painel do Xbox";
         if (id == L"SWITCH") return "Abrir o editor de Mii";
         return nullptr;
