@@ -399,6 +399,7 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
             Say(L"Online: você é o anfitrião; esperando os amigos");
         } else {
             Say(L"Online: entrando no jogo de " + Wide(s->names[0]) + L"...");
+            s->lastAgain = GetTickCount64(); // the clock for asking again if the game never comes (Pump)
         }
         char text[96];
         std::snprintf(text, sizeof(text), "sentou no lugar %d (jogador %d)", s->slot, s->slot + 1);
@@ -416,6 +417,14 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
             s->pings[static_cast<size_t>(slot)].clear();
             Say(L"Ligado: " + Wide(name) + L" ligou o aparelho (jogador " + std::to_wstring(slot + 1) + L")");
             if (s->hooks.peer != nullptr) s->hooks.peer(slot, true);
+            return;
+        }
+        // RANGA_ONLINE_TESTE_SEM_JOIN=1: the host misses the first friend's arrival, as happened once in a PS2 test,
+        // to see the friend asking for the game again (kAgain) bring the table together anyway.
+        static bool missed = false;
+        if (s->slot == 0 && !missed && std::getenv("RANGA_ONLINE_TESTE_SEM_JOIN") != nullptr) {
+            missed = true;
+            Log("teste: o aviso de entrada foi ignorado");
             return;
         }
         Say(L"Online: " + Wide(name) + L" entrou (jogador " + std::to_wstring(slot + 1) + L")");
@@ -510,7 +519,19 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
             break;
         }
         case kAgain:
-            if (s->slot == 0 && GetTickCount64() - s->lastSync > 3000) SendState();
+            if (s->slot == 0 && from > 0 && from < kPlayers && !s->present[from]) {
+                // A friend this PC never saw sit (the arrival got lost) asks for the game: they join here.
+                s->present[from] = true;
+                s->start[from] = s->frame;
+                s->pings[static_cast<size_t>(from)].clear();
+                char text[96];
+                std::snprintf(text, sizeof(text), "o jogador %d pediu o jogo sem ter avisado que entrou: entrando agora", from + 1);
+                Log(text);
+                Queue(RangaNet::Writer(kDelay).U8(static_cast<uint8_t>(s->delay)).Done());
+                SendState();
+            } else if (s->slot == 0 && GetTickCount64() - s->lastSync > 3000) {
+                SendState();
+            }
             break;
         case kDelay: {
             const int delay = r.U8();
@@ -729,6 +750,13 @@ void Pump() {
     if (s->broken) {
         Drop(L"Online: a sala caiu; o jogo segue sozinho");
         return;
+    }
+    // A friend still without the game 10 s after sitting, with no big message (the state) on its way, asks for it
+    // again: the host may never have heard them arrive.
+    if (s->slot > 0 && !s->synced && !s->hooks.link && s->in.size() < 64 * 1024 && GetTickCount64() - s->lastAgain > 10000) {
+        s->lastAgain = GetTickCount64();
+        Log("o anfitrião não mandou o jogo: pedindo de novo");
+        Queue(RangaNet::Writer(kAgain).Done());
     }
     pumping = false;
     Flush();
