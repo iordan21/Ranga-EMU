@@ -87,9 +87,9 @@ std::vector<System> MakeSystems() {
                 SdlPad(L"settings.ini")),
            L"ps1"},
           RetroArch(L"swanstation", L"retroarch"), RetroArch(L"mednafen_psx_hw", L"retroarch")},
-         "No nativo não precisa de BIOS: com a da Sony (ps1_rom.bin, que vem no firmware do PS3, em bios\\retroarch) roda "
-         "mais jogos; sem ela o Ranga usa a BIOS própria dele, que não roda Azure Dreams nem Wipeout (EUA). O DuckStation "
-         "precisa da BIOS tirada do seu console em bios\\ps1."},
+         "No nativo não precisa de BIOS: o Ranga traz a dele. Se algum jogo não abrir, a da Sony (ps1_rom.bin, que vem no "
+         "firmware do PS3, em bios\\retroarch) é usada no lugar quando está na pasta. O DuckStation precisa da BIOS tirada "
+         "do seu console em bios\\ps1."},
         {L"PSP", "PSP", {L".iso", L".cso", L".chd", L".pbp", L".elf", L".prx"}, false,
          {{L"PPSSPP", L"ppsspp", L"{fullscreen} \"{rom}\"", L"--fullscreen",
            {{L"memstick\\PSP\\SYSTEM\\ppsspp.ini", "Graphics", "GraphicsBackend", "3 (VULKAN)"},
