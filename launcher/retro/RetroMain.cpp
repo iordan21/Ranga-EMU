@@ -176,6 +176,8 @@ extern retro_hw_render_callback g_hw;
 extern bool g_hwActive;
 // Vulkan is offered first (--gpu opengl offers OpenGL instead); a core that draws with Vulkan gets RetroVulkan.
 bool g_preferVulkan = true, g_hwVulkan = false;
+// The PS2 game draws with Vulkan because Ranga chose it, not the player.
+bool g_ps2VulkanByRanga = false;
 // The Qualidade chosen for this PC (--quality): 0 ruim, 1 fraco, 2 bom, 3 ótimo.
 int g_quality = 2;
 const retro_hw_render_context_negotiation_interface_vulkan* g_negotiation = nullptr;
@@ -827,6 +829,19 @@ void RETRO_CALLCONV CoreLog(retro_log_level level, const char* format, ...) {
                     g.overrides["ranga_ps2_crc"] = crc;
                     PersistOption("ranga_ps2_crc", crc);
                 }
+            }
+        }
+        // The disc's number, SLUS-21065 for SLUS_210.65, for what is chosen by game at the next opening.
+        if (const char* found = std::strstr(text, "ELF (cdrom0:\\"); found != nullptr && std::strstr(text, "Game CRC") != nullptr) {
+            std::string serial;
+            for (const char* c = found + 13; *c != '\0' && *c != ';' && *c != ')' && serial.size() < 16; ++c) {
+                if (*c == '_') serial += '-';
+                else if (*c != '.') serial += static_cast<char>(std::toupper(static_cast<unsigned char>(*c)));
+            }
+            const auto known = g.overrides.find("ranga_ps2_jogo");
+            if (!serial.empty() && (known == g.overrides.end() || known->second != serial)) {
+                g.overrides["ranga_ps2_jogo"] = serial;
+                PersistOption("ranga_ps2_jogo", serial);
             }
         }
         // "60fps patch applied (needs 180% EE cyclerate)": that 60 FPS code only runs with the PS2's processor sped up.
@@ -1744,6 +1759,9 @@ void ToggleFullscreen() {
     g_fullscreen = !g_fullscreen;
 }
 
+// A turn of the game run from the menu (OnlineTurn): the cursor is the menu's, full screen too.
+bool g_turnFromMenu = false;
+
 // The cursor shows in a window, and hides in full screen; with a core that reads the mouse (the 3DS's and the DS's
 // touch screen), it comes back in full screen while it moves or presses, and hides again after 3 s still. Called each
 // frame from the main loop, the window's thread (ShowCursor counts per thread).
@@ -1757,7 +1775,7 @@ void SyncCursor() {
         last = now;
         movedAt = GetTickCount64();
     }
-    const bool want = !g_fullscreen || (g_wantsPointer && GetTickCount64() - movedAt < 3000);
+    const bool want = !g_fullscreen || g_turnFromMenu || (g_wantsPointer && GetTickCount64() - movedAt < 3000);
     if (want != shown) {
         ShowCursor(want ? TRUE : FALSE);
         shown = want;
@@ -1766,10 +1784,47 @@ void SyncCursor() {
 
 int g_hotkey = 0;
 
+// One turn of the main loop (RetroMain), for the places that keep the program busy in a loop of their own: the menu,
+// and Windows' while the window is dragged or resized. Played alone, the game waits for them; with friends it goes on,
+// since their games wait for this one's controls.
+std::function<void()> g_turn;
+bool g_turning = false;
+bool OnlineNow();
+
+// False when the game may wait (or is itself what is running, as when a core asks for text in the middle of a frame).
+bool OnlineTurn() {
+    if (!g_turn || g_turning || !g_running || !OnlineNow()) return false;
+    g_turnFromMenu = true;
+    g_turn();
+    g_turnFromMenu = false;
+    return true;
+}
+
+// Windows runs its own loop from the click on the title bar or an edge until the button is let go: a timer brings the
+// turns in it. The main loop, once back, drops it.
+constexpr UINT_PTR kTurnTimer = 1;
+bool g_turnTimer = false;
+void StartTurnTimer(HWND window) {
+    if (!g_turnTimer && OnlineNow()) g_turnTimer = SetTimer(window, kTurnTimer, USER_TIMER_MINIMUM, nullptr) != 0;
+}
+void StopTurnTimer() {
+    if (g_turnTimer) KillTimer(g_window, kTurnTimer);
+    g_turnTimer = false;
+}
+
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
         case WM_SIZE:
             g_resized = true;
+            return 0;
+        case WM_NCLBUTTONDOWN:
+        case WM_ENTERSIZEMOVE:
+        case WM_ENTERMENULOOP:
+            StartTurnTimer(window);
+            break;
+        case WM_TIMER:
+            if (wParam != kTurnTimer) break;
+            if (g_turnTimer) OnlineTurn();
             return 0;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
@@ -1819,9 +1874,6 @@ HWND CreateGameWindow(const std::wstring& title) {
 #define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
 #endif
 
-// Waits until 1/rate after the last call's deadline: a high-resolution timer for most of it (Sleep can oversleep by
-// 15 ms, which chopped the sound), a short spin for the last millisecond. Far behind (a load, a stall), it starts over
-// from now instead of rushing to catch up.
 // Whether the game was opened for an online of the core's own (the Switch's, 3DS's, PSP's, Xbox's and PS3's rooms, the
 // PS2's network adaptor): the same choices as the launcher's OnlineChosen. Other people's games wait for this one or go
 // on without it, so it does not pause by itself.
@@ -1842,6 +1894,9 @@ bool CoreOnline() {
     return online;
 }
 
+// Waits until 1/rate after the last call's deadline: a high-resolution timer for most of it (Sleep can oversleep by
+// 15 ms, which chopped the sound), a short spin for the last millisecond. Far behind (a load, a stall), it starts over
+// from now instead of rushing to catch up.
 void PaceTo(double rate) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point due = Clock::now();
@@ -2311,7 +2366,7 @@ void Paint(HWND window) {
     const wchar_t* foot = s.page == 0   ? L"↑↓ escolher    ←→ mudar    A / Enter: ok    B / Esc: voltar ao jogo"
                           : s.page == 1 ? L"↑↓ escolher    ←→ mudar    B / Esc: voltar"
                           : s.page == 2 ? L"↑↓ escolher    A / Enter: conversar    B / Esc: voltar"
-                          : s.page == 3 ? L"A / Enter: mandar    B / Esc: voltar    (o jogo espera enquanto o menu está aberto)"
+                          : s.page == 3 ? (OnlineNow() ? L"A / Enter: mandar    B / Esc: voltar" : L"A / Enter: mandar    B / Esc: voltar    (o jogo espera enquanto o menu está aberto)")
                                         : L"↑↓ ver    B / Esc: voltar";
     DrawTextW(dc, foot, -1, &footRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
     BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
@@ -2470,7 +2525,7 @@ int ShowMenu(int& slot, bool& fullscreen) {
     SetForegroundWindow(s.window);
     SetFocus(s.window);
     while (s.result == 0) {
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);
+        if (!OnlineTurn()) MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) {
@@ -2854,7 +2909,7 @@ bool AskText(ranga_text_request& request) {
     SetFocus(s.window);
     Log("[retro] caixa de texto aberta: %s\n", request.title != nullptr ? request.title : "");
     while (s.done == 0) {
-        MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);
+        if (!OnlineTurn()) MsgWaitForMultipleObjects(0, nullptr, FALSE, 16, QS_ALLINPUT);
         MSG message;
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             if (message.message == WM_QUIT) {
@@ -2940,10 +2995,6 @@ void ApplyCoreDefaults(const std::wstring& corePath, const std::wstring& systemD
     if (name.rfind(L"mupen64plus_next", 0) == 0) g.overrides["mupen64plus-rdp-plugin"] = g_preferVulkan ? "parallel" : "gliden64";
     // Cemu starts in OpenGL; with Vulkan it shares Ranga's device. xemu hands over a finished picture either way.
     if (name.rfind(L"cemu", 0) == 0) g.overrides["cemu_gpu_api"] = g_preferVulkan ? "Vulkan" : "OpenGL";
-    // PCSX2 draws with OpenGL: with its Vulkan renderer Medal of Honor: Vanguard froze for good in the plane before the
-    // first jump (picture still, sound going) at any resolution, MTVU on or off; OpenGL and the software renderer play
-    // through it (unattended test, 20/11/2026). A game's options file can still ask for Vulkan.
-    if (name.rfind(L"pcsx2", 0) == 0) g.overrides["pcsx2_renderer"] = "OpenGL";
     // The PS2's community patches (PCSX2's own list in the core): widescreen where a game has one, so the picture fills
     // a 16:9 screen; and the language unlock, so a game sold with more languages than its region offers (a European
     // disc with Portuguese) lets them be chosen. The game's options (or its page) can turn either off.
@@ -3024,6 +3075,11 @@ struct PendingOnline {
     std::wstring corePath, romPath, title;
     ULONGLONG until = 0, nextTry = 0;
 } g_pendingOnline;
+
+// Whether a friend's game depends on this one going on, now.
+namespace {
+bool OnlineNow() { return Netplay::Together() || g_pendingOnline.on || CoreOnline(); }
+}
 
 // The core's packets in linked play (libretro's netpacket): sent at once, whatever the flags (the table is TCP, so
 // reliable and in order, which is what the cores ask for or better).
@@ -3376,6 +3432,22 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
     }
     std::wstring coreFile = corePath.substr(corePath.find_last_of(L"\\/") + 1);
     for (auto& character : coreFile) character = static_cast<wchar_t>(towlower(character));
+    // Gambatte's state carries what it found in its own memory where the game writes nothing (the palette of an old Game
+    // Boy, the banks of cartridge chips the game does not have): a few bytes, different on every PC, which had a table
+    // whose games were the same send the state again every few seconds, a hiccup each time. The checks compare the
+    // Game Boy's memory.
+    if (coreFile.rfind(L"gambatte", 0) == 0) {
+        hooks.checkData = [](size_t* size) -> const void* {
+            static std::vector<uint8_t> memory;
+            memory.clear();
+            for (const unsigned kind : {RETRO_MEMORY_SYSTEM_RAM, RETRO_MEMORY_VIDEO_RAM}) {
+                const auto* data = static_cast<const uint8_t*>(g.core.memoryData != nullptr ? g.core.memoryData(kind) : nullptr);
+                if (data != nullptr) memory.insert(memory.end(), data, data + g.core.memorySize(kind));
+            }
+            *size = memory.size();
+            return memory.data();
+        };
+    }
     if (coreFile.rfind(L"dolphin", 0) == 0) {
         // Dolphin's state also holds what the graphics card drew and the GPU's queues, which differ from PC to PC while
         // the games run the same: the checks compare the console's main memory (MEM1, 24 MB).
@@ -3511,6 +3583,22 @@ int RetroMain(int argc, wchar_t** argv) {
         for (auto& character : coreName) character = static_cast<wchar_t>(towlower(character));
         if (coreName.rfind(L"pcsx2", 0) == 0) {
             g_ps2 = true;
+            // PCSX2 draws with OpenGL: with its Vulkan renderer Medal of Honor: Vanguard froze for good in the plane
+            // before the first jump (picture still, sound going) at any resolution, MTVU on or off; OpenGL and the
+            // software renderer play through it (unattended test, 20/11/2026). Need for Speed: Underground 2 is the
+            // exception: its garage kept the driver's OpenGL busy past the frame's time (33 to 38 fps, 54 with Vulkan,
+            // 15/12/2026). Only games slow with OpenGL and played through with Vulkan go in the list; the disc's number
+            // is known from the game's second opening on (CoreLog). The player's own choice goes before all.
+            if (g.overrides.find("pcsx2_renderer") == g.overrides.end()) {
+                static const char* const vulkan[] = {"SLUS-21065"};
+                const auto game = g.overrides.find("ranga_ps2_jogo");
+                const bool better = !noGame && g_preferVulkan && game != g.overrides.end() &&
+                                    std::find(std::begin(vulkan), std::end(vulkan), game->second) != std::end(vulkan) &&
+                                    g.overrides.find("ranga_ps2_sem_vulkan") == g.overrides.end() && RetroVulkan::Available();
+                g_ps2VulkanByRanga = better;
+                g.overrides["pcsx2_renderer"] = better ? "Vulkan" : "OpenGL";
+                Log("[retro] PS2 desenhado com %s\n", better ? "Vulkan (este jogo é lento no OpenGL)" : "OpenGL");
+            }
             // Ranga's own BIOS (retro.rc), in the PS2's BIOS folder before the core lists that folder, and the one a
             // game uses unless the player picked another that is there: no player needs their console's BIOS.
             if (HRSRC found = FindResourceW(nullptr, L"RANGA_BIOS_PS2", reinterpret_cast<LPCWSTR>(RT_RCDATA)); found != nullptr) {
@@ -3855,6 +3943,8 @@ int RetroMain(int argc, wchar_t** argv) {
         if (!RetroVulkan::Create(g_window, g_negotiation, Log, frameSizedSurface ? g.av.geometry.base_width : 0u,
                                  frameSizedSurface ? g.av.geometry.base_height : 0u)) {
             Log("[retro] Vulkan não iniciou; tente --gpu opengl\n");
+            // Ranga's own choice: it does not choose it again for this game, which opens with OpenGL next time.
+            if (g_ps2VulkanByRanga) PersistOption("ranga_ps2_sem_vulkan", "sim");
             return 5;
         }
         if (g_hw.context_reset != nullptr) g_hw.context_reset();
@@ -3906,66 +3996,11 @@ int RetroMain(int argc, wchar_t** argv) {
     // RANGA_RETRO_QUIT_AFTER_MS ends the game by itself, as closing the window would, for automated tests.
     const char* quitAfter = std::getenv("RANGA_RETRO_QUIT_AFTER_MS");
     const ULONGLONG quitAt = quitAfter != nullptr ? GetTickCount64() + std::strtoull(quitAfter, nullptr, 10) : 0;
-    while (g_running) {
-        if (quitAt != 0 && GetTickCount64() >= quitAt) g_running = false;
-        // At most one WM_PAINT a turn: a core's own window that repaints itself on every paint (Xenia's) would otherwise
-        // keep this loop in the message queue for good, since Windows hands out WM_PAINT whenever the queue is empty.
-        MSG message;
-        Achievements::Idle();
-        Social::Idle();
-        for (int pending = 0; pending < 256 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++pending) {
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
-            if (message.message == WM_PAINT) break;
-        }
-        SDL_Event event;
-        while (SDL_PollEvent(&event)) {
-            if (event.type == SDL_CONTROLLERDEVICEADDED) OpenPads();
-            else if (event.type == SDL_CONTROLLERDEVICEREMOVED) ClosePad(event.cdevice.which);
-        }
-        // The gamepad's PS/Guide button opens the menu too.
-        static bool guideHeld = false;
-        bool guide = false;
-        for (auto* pad : g_pads) guide |= pad != nullptr && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_GUIDE) != 0;
-        if (guide && !guideHeld && GetForegroundWindow() == g_window) g_hotkey = VK_ESCAPE;
-        guideHeld = guide;
-        if (g_hotkey == VK_ESCAPE) {
-            g_hotkey = 0;
-            const int slot = saves.slot;
-            bool fullscreen = g_fullscreen;
-            const int picked = ShowMenu(saves.slot, fullscreen);
-            if (saves.slot != slot) ShowMessage(L"Posição do estado: " + std::to_wstring(saves.slot + 1), 0);
-            if (fullscreen != g_fullscreen) ToggleFullscreen();
-            const bool online = Netplay::Active();
-            if ((picked == kSave || picked == kLoad) && online) ShowMessage(L"Online: estados ficam desligados enquanto joga com amigos", 0);
-            else if (picked == kSave) saves.SaveState();
-            else if (picked == kLoad) saves.LoadState();
-            else if (picked == kReset && Netplay::Lockstep() && !Netplay::Hosting()) ShowMessage(L"Online: só o anfitrião reinicia o jogo", 0);
-            else if (picked == kReset) {
-                g.core.reset();
-                Achievements::Reset();
-                if (Netplay::Lockstep()) Netplay::Resync();
-            }
-            else if (picked == kQuit) g_running = false;
-            // The pause leaves no catching up and no stale sound behind.
-            audio.Clear();
-            last = std::chrono::steady_clock::now();
-            accumulator = 0;
-        }
-        // F12: from this window's own messages, or asked of the keyboard itself while a core's window of its own (inside
-        // this one) has the focus and takes the key's messages.
-        {
-            static bool f12Held = false;
-            const bool f12 = (GetAsyncKeyState(VK_F12) & 0x8000) != 0;
-            const HWND front = GetForegroundWindow();
-            if (g_hotkey == VK_F12) SaveCapture();
-            else if (f12 && !f12Held && front != g_window && IsChild(g_window, front)) SaveCapture();
-            f12Held = f12;
-        }
-        if ((g_hotkey == VK_F5 || g_hotkey == VK_F7) && Netplay::Active()) ShowMessage(L"Online: estados ficam desligados enquanto joga com amigos", 0);
-        else if (g_hotkey == VK_F5) saves.SaveState();
-        else if (g_hotkey == VK_F7) saves.LoadState();
-        g_hotkey = 0;
+    // The game's turn: a frame played, shown and paced. Its own function so the menu and a window being dragged can keep
+    // the game going at a table (g_turn).
+    const auto turn = [&] {
+        g_turning = true;
+        struct Done { ~Done() { g_turning = false; } } done;
         if (g_resized) {
             if (!g_hwActive && !g_coreDraws) video.Resize();
             if (g_hwVulkan) RetroVulkan::Resize();
@@ -3975,11 +4010,11 @@ int RetroMain(int argc, wchar_t** argv) {
         // only with nothing drawn; alone at a table it pauses but still hears the table, so a friend who sits down
         // gets the game.
         const bool minimized = IsIconic(g_window) != 0;
-        if (minimized && !Netplay::Together() && !g_pendingOnline.on && !CoreOnline()) {
+        if (minimized && !OnlineNow()) {
             Netplay::Pump();
             Sleep(30);
             last = std::chrono::steady_clock::now();
-            continue;
+            return;
         }
 
         const double fps = g.av.timing.fps > 0 ? g.av.timing.fps : 60.0;
@@ -4012,15 +4047,17 @@ int RetroMain(int argc, wchar_t** argv) {
             if (table) {
                 Netplay::Send(LocalInput());
                 Netplay::Pump();
-                if (!Netplay::Ready()) {
-                    // Waiting for a friend's controls: the loop goes on (window, sound), only the game holds.
-                    Sleep(1);
-                    break;
-                }
+                // Up to most of a refresh for them; a friend far behind is waited for with the loop going on (window,
+                // sound), only the game holds.
+                if (!Netplay::ReadyWithin(static_cast<int>(700.0 / refresh))) break;
             }
             if (g.frameTime.callback != nullptr) g.frameTime.callback(static_cast<retro_usec_t>(1000000.0 / fps));
             g.core.run();
-            if (table) Netplay::FrameDone();
+            if (table) {
+                Netplay::FrameDone();
+                // What came while the frame ran, the pings above all: answered now, not a refresh later.
+                Netplay::Pump();
+            }
             Achievements::Frame();
             ++fpsFrames;
         }
@@ -4133,7 +4170,74 @@ int RetroMain(int argc, wchar_t** argv) {
             if (tick < g.messageUntil) next += L" | " + g.message;
             if (next != shownTitle) SetWindowTextW(g_window, (shownTitle = next).c_str());
         }
+    };
+    g_turn = turn;
+    while (g_running) {
+        if (quitAt != 0 && GetTickCount64() >= quitAt) g_running = false;
+        StopTurnTimer();
+        // At most one WM_PAINT a turn: a core's own window that repaints itself on every paint (Xenia's) would otherwise
+        // keep this loop in the message queue for good, since Windows hands out WM_PAINT whenever the queue is empty.
+        MSG message;
+        Achievements::Idle();
+        Social::Idle();
+        for (int pending = 0; pending < 256 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++pending) {
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+            if (message.message == WM_PAINT) break;
+        }
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_CONTROLLERDEVICEADDED) OpenPads();
+            else if (event.type == SDL_CONTROLLERDEVICEREMOVED) ClosePad(event.cdevice.which);
+        }
+        // The gamepad's PS/Guide button opens the menu too.
+        static bool guideHeld = false;
+        bool guide = false;
+        for (auto* pad : g_pads) guide |= pad != nullptr && SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_GUIDE) != 0;
+        if (guide && !guideHeld && GetForegroundWindow() == g_window) g_hotkey = VK_ESCAPE;
+        guideHeld = guide;
+        if (g_hotkey == VK_ESCAPE) {
+            g_hotkey = 0;
+            const int slot = saves.slot;
+            bool fullscreen = g_fullscreen;
+            const int picked = ShowMenu(saves.slot, fullscreen);
+            if (saves.slot != slot) ShowMessage(L"Posição do estado: " + std::to_wstring(saves.slot + 1), 0);
+            if (fullscreen != g_fullscreen) ToggleFullscreen();
+            const bool online = Netplay::Active();
+            if ((picked == kSave || picked == kLoad) && online) ShowMessage(L"Online: estados ficam desligados enquanto joga com amigos", 0);
+            else if (picked == kSave) saves.SaveState();
+            else if (picked == kLoad) saves.LoadState();
+            else if (picked == kReset && Netplay::Lockstep() && !Netplay::Hosting()) ShowMessage(L"Online: só o anfitrião reinicia o jogo", 0);
+            else if (picked == kReset) {
+                g.core.reset();
+                Achievements::Reset();
+                if (Netplay::Lockstep()) Netplay::Resync();
+            }
+            else if (picked == kQuit) g_running = false;
+            // The pause leaves no catching up and no stale sound behind.
+            if (!OnlineNow()) {
+                audio.Clear();
+                last = std::chrono::steady_clock::now();
+                accumulator = 0;
+            }
+        }
+        // F12: from this window's own messages, or asked of the keyboard itself while a core's window of its own (inside
+        // this one) has the focus and takes the key's messages.
+        {
+            static bool f12Held = false;
+            const bool f12 = (GetAsyncKeyState(VK_F12) & 0x8000) != 0;
+            const HWND front = GetForegroundWindow();
+            if (g_hotkey == VK_F12) SaveCapture();
+            else if (f12 && !f12Held && front != g_window && IsChild(g_window, front)) SaveCapture();
+            f12Held = f12;
+        }
+        if ((g_hotkey == VK_F5 || g_hotkey == VK_F7) && Netplay::Active()) ShowMessage(L"Online: estados ficam desligados enquanto joga com amigos", 0);
+        else if (g_hotkey == VK_F5) saves.SaveState();
+        else if (g_hotkey == VK_F7) saves.LoadState();
+        g_hotkey = 0;
+        turn();
     }
+    g_turn = nullptr;
     saves.FlushSram();
     PingBar::Stop();
     if (g_netpacketOn && g_netpacket.stop != nullptr) g_netpacket.stop();

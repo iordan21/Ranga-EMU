@@ -96,6 +96,9 @@ void Pump();
 void Send(const Input& local);
 // Whether the frame about to run has everyone's controls (and, for a newcomer, the state to start from).
 bool Ready();
+// Ready, waiting up to ms for what is missing: the controls that come a moment late then cost that moment, not the
+// whole refresh the screen would hold the loop for.
+bool ReadyWithin(int ms);
 // The controls of the player in port for the frame running now.
 const Input& InputOf(unsigned port);
 // After the core ran the frame: the next one, and the state checks.

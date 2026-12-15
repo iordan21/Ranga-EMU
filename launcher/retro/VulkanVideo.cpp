@@ -305,8 +305,40 @@ bool CreateCoreSurface(unsigned width, unsigned height) {
 
 }
 
+bool Available() {
+    if (std::getenv("RANGA_RETRO_SEM_VULKAN") != nullptr && std::atoi(std::getenv("RANGA_RETRO_SEM_VULKAN")) == 1) return false;
+    const HMODULE loader = LoadLibraryW(L"vulkan-1.dll");
+    if (loader == nullptr) return false;
+    bool found = false;
+    const auto get = reinterpret_cast<PFN_vkGetInstanceProcAddr>(reinterpret_cast<void*>(GetProcAddress(loader, "vkGetInstanceProcAddr")));
+    const auto create = get != nullptr ? reinterpret_cast<PFN_vkCreateInstance>(get(VK_NULL_HANDLE, "vkCreateInstance")) : nullptr;
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    app.apiVersion = VK_API_VERSION_1_1;
+    VkInstanceCreateInfo info{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    info.pApplicationInfo = &app;
+    VkInstance instance = VK_NULL_HANDLE;
+    if (create != nullptr && create(&info, nullptr, &instance) == VK_SUCCESS) {
+        const auto list = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(get(instance, "vkEnumeratePhysicalDevices"));
+        const auto describe = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(get(instance, "vkGetPhysicalDeviceProperties"));
+        const auto destroy = reinterpret_cast<PFN_vkDestroyInstance>(get(instance, "vkDestroyInstance"));
+        VkPhysicalDevice gpus[16];
+        uint32_t count = 16;
+        if (list != nullptr && describe != nullptr && list(instance, &count, gpus) >= 0) {
+            for (uint32_t i = 0; i < count && !found; ++i) {
+                VkPhysicalDeviceProperties gpu{};
+                describe(gpus[i], &gpu);
+                found = gpu.apiVersion >= VK_API_VERSION_1_1 && gpu.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU;
+            }
+        }
+        if (destroy != nullptr) destroy(instance, nullptr);
+    }
+    FreeLibrary(loader);
+    return found;
+}
+
 bool Create(HWND window, const retro_hw_render_context_negotiation_interface_vulkan* negotiation, LogFunction log, unsigned coreWidth, unsigned coreHeight) {
     c.log = log;
+    if (std::getenv("RANGA_RETRO_SEM_VULKAN") != nullptr) return false;
     c.loader = LoadLibraryW(L"vulkan-1.dll");
     if (c.loader == nullptr) {
         log("[retro] Vulkan: vulkan-1.dll não encontrada\n");

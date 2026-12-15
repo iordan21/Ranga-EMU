@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -85,6 +86,12 @@ Session* s = nullptr;
 // reads: a Pump inside a Pump only sends, and leaves the messages to the one already reading them.
 bool pumping = false;
 const Input kNone{};
+
+// Milliseconds that count one by one: GetTickCount64 moves 15 or 16 at a time, about a whole frame, which made a ping of
+// 5 ms read as 0 or 16 and the table's delay go back and forth.
+ULONGLONG Millis() {
+    return static_cast<ULONGLONG>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
 
 void Log(const char* text) {
     if (s != nullptr && s->hooks.log != nullptr) s->hooks.log("[online] %s\n", text);
@@ -552,7 +559,7 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
             const uint32_t stamp = r.U32();
             if (s->slot == 0 && r.Ok() && from != 0) {
                 auto& samples = s->pings[static_cast<size_t>(from)];
-                samples.push_back(static_cast<int>(static_cast<uint32_t>(GetTickCount64()) - stamp));
+                samples.push_back(static_cast<int>(static_cast<uint32_t>(Millis()) - stamp));
                 if (samples.size() > kPingSamples) samples.erase(samples.begin());
             }
             break;
@@ -571,7 +578,7 @@ void Tune() {
     if (!others) return;
     if (now - s->lastPing >= kPingEvery) {
         s->lastPing = now;
-        Queue(RangaNet::Writer(kPing).U32(static_cast<uint32_t>(now)).Done());
+        Queue(RangaNet::Writer(kPing).U32(static_cast<uint32_t>(Millis())).Done());
     }
     int worst = -1;
     for (int i = 1; i < kPlayers; ++i) {
@@ -589,7 +596,10 @@ void Tune() {
         s->hooks.log("[online] ping do amigo mais longe: %d ms; atraso %d quadros\n", worst, s->delay);
     }
     if (!s->autoDelay || worst < 0) return;
-    const int target = std::clamp(static_cast<int>(std::ceil((worst / 2.0 + 8.0) / 16.67)) + 1, kMinDelay, kMaxDelay);
+    const auto frames = [](double ping) { return std::clamp(static_cast<int>(std::ceil((ping / 2.0 + 8.0) / 16.67)) + 1, kMinDelay, kMaxDelay); };
+    int target = frames(worst);
+    // Down only with room to spare: a ping right at the edge of two values had the table changing its delay for good.
+    if (target < s->delay) target = std::min(s->delay, frames(worst + 8.0));
     if (target == s->delay) {
         s->candidate = 0;
         return;
@@ -819,6 +829,24 @@ bool Ready() {
     if (ready) s->waitingSince = 0;
     else if (s->waitingSince == 0) s->waitingSince = GetTickCount64();
     return ready;
+}
+
+bool ReadyWithin(int ms) {
+    const ULONGLONG until = Millis() + static_cast<ULONGLONG>(ms);
+    while (!Ready()) {
+        const ULONGLONG now = Millis();
+        if (now >= until) return false;
+        fd_set reads;
+        FD_ZERO(&reads);
+        FD_SET(s->socket, &reads);
+        // Two milliseconds at most at a time, so what RANGA_ONLINE_LAG_MS holds back still goes out on time.
+        timeval wait{0, static_cast<long>(std::min<ULONGLONG>(until - now, 2)) * 1000};
+        select(0, &reads, nullptr, nullptr, &wait);
+        Pump();
+        // The table may end while its messages are read: the game then runs alone.
+        if (s == nullptr) return true;
+    }
+    return true;
 }
 
 const Input& InputOf(unsigned port) {

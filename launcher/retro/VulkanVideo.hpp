@@ -19,6 +19,10 @@ namespace RetroVulkan {
 
 using LogFunction = void (*)(const char* format, ...);
 
+// Whether this PC has a graphics card with Vulkan 1.1 or later (not a processor pretending to be one), for a choice of
+// Vulkan made by Ranga and not by the player. RANGA_RETRO_SEM_VULKAN=1 says no and =2 has Create fail, for tests.
+bool Available();
+
 // coreWidth x coreHeight, when given: the core is told about a hidden window's surface of that size instead of the game
 // window's, for a core that draws its picture to the size of the surface it was given rather than to its frame's
 // (Dolphin: at 3x on a 1280x960 window it filled only 1280x960 of its 1920x1584 frame, and the rest showed smeared).
