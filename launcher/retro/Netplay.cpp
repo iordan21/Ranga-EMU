@@ -690,6 +690,13 @@ bool Start(const std::string& address, const std::string& game, const std::strin
 bool Active() { return s != nullptr; }
 bool Hosting() { return s != nullptr && s->slot == 0; }
 bool WaitingForState() { return s != nullptr && s->slot != 0 && !s->synced; }
+bool Together() {
+    if (s == nullptr) return false;
+    if (s->slot != 0) return true;
+    int players = 0;
+    for (const bool here : s->present) players += here;
+    return players > 1;
+}
 
 namespace {
 

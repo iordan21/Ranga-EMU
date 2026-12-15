@@ -411,6 +411,27 @@ void TakeStats(int& sets, int& changes) {
     c.statsSets = c.statsChanges = 0;
 }
 
+void Skip() {
+    if (c.coreWaits.empty() && c.coreCommands.empty() && c.coreSignal == VK_NULL_HANDLE) return;
+    const std::vector<VkPipelineStageFlags> stages(c.coreWaits.size(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+    VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submit.waitSemaphoreCount = static_cast<uint32_t>(c.coreWaits.size());
+    submit.pWaitSemaphores = c.coreWaits.data();
+    submit.pWaitDstStageMask = stages.data();
+    submit.commandBufferCount = static_cast<uint32_t>(c.coreCommands.size());
+    submit.pCommandBuffers = c.coreCommands.data();
+    submit.signalSemaphoreCount = c.coreSignal != VK_NULL_HANDLE ? 1 : 0;
+    submit.pSignalSemaphores = &c.coreSignal;
+    vkResetFences(c.device, 1, &c.fences[c.index]);
+    {
+        std::lock_guard guard(c.queueLock);
+        vkQueueSubmit(c.queue, 1, &submit, c.fences[c.index]);
+    }
+    c.coreWaits.clear();
+    c.coreCommands.clear();
+    c.coreSignal = VK_NULL_HANDLE;
+}
+
 void Present(HWND, unsigned frameWidth, unsigned frameHeight, float aspect) {
     if (c.needsRecreate) {
         vkDeviceWaitIdle(c.device);

@@ -29,6 +29,9 @@ const retro_hw_render_interface_vulkan* Interface();
 void BeginFrame();
 // After retro_run: shows the image the core set, frameWidth x frameHeight of it, with the aspect ratio.
 void Present(HWND window, unsigned frameWidth, unsigned frameHeight, float aspect);
+// After retro_run with the window minimized, when there is nothing to show on: the core's commands and semaphores still
+// go to the GPU, which the core waits on.
+void Skip();
 void Resize();
 // RANGA_RETRO_STATS: images the core set since the last call, and how many of them were a different image.
 void TakeStats(int& sets, int& changes);

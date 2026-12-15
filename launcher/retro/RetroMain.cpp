@@ -1822,6 +1822,26 @@ HWND CreateGameWindow(const std::wstring& title) {
 // Waits until 1/rate after the last call's deadline: a high-resolution timer for most of it (Sleep can oversleep by
 // 15 ms, which chopped the sound), a short spin for the last millisecond. Far behind (a load, a stall), it starts over
 // from now instead of rushing to catch up.
+// Whether the game was opened for an online of the core's own (the Switch's, 3DS's, PSP's, Xbox's and PS3's rooms, the
+// PS2's network adaptor): the same choices as the launcher's OnlineChosen. Other people's games wait for this one or go
+// on without it, so it does not pause by itself.
+bool CoreOnline() {
+    static const bool online = [] {
+        const auto is = [](const char* key, const char* value) {
+            if (const auto found = g.overrides.find(key); found != g.overrides.end()) return found->second == value;
+            const auto found = g.options.find(key);
+            return found != g.options.end() && found->second == value;
+        };
+        const auto room = g.overrides.find("eden_sala");
+        // The PS2's from the options in use: at a Ranga table the adaptor was turned off there.
+        const auto ps2 = g.options.find("pcsx2_dev9_eth");
+        return (room != g.overrides.end() && !room->second.empty() && room->second != "desligada") || is("citra_sala", "entrar") ||
+               is("rpcs3_online", "ligado") || is("xemu_network_backend", "udp") || is("ppsspp_enable_wlan", "enabled") ||
+               (ps2 != g.options.end() && ps2->second == "enabled");
+    }();
+    return online;
+}
+
 void PaceTo(double rate) {
     using Clock = std::chrono::steady_clock;
     static Clock::time_point due = Clock::now();
@@ -3951,7 +3971,12 @@ int RetroMain(int argc, wchar_t** argv) {
             if (g_hwVulkan) RetroVulkan::Resize();
             g_resized = false;
         }
-        if (IsIconic(g_window)) {
+        // Minimized, a game played alone pauses. With friends it goes on (their games wait for this one's controls),
+        // only with nothing drawn; alone at a table it pauses but still hears the table, so a friend who sits down
+        // gets the game.
+        const bool minimized = IsIconic(g_window) != 0;
+        if (minimized && !Netplay::Together() && !g_pendingOnline.on && !CoreOnline()) {
+            Netplay::Pump();
             Sleep(30);
             last = std::chrono::steady_clock::now();
             continue;
@@ -4042,6 +4067,8 @@ int RetroMain(int argc, wchar_t** argv) {
             const auto behind = std::chrono::steady_clock::now();
             if (next < behind) next = behind;
             else Sleep(static_cast<DWORD>(std::chrono::duration_cast<std::chrono::milliseconds>(next - behind).count()));
+        } else if (minimized) {
+            if (g_hwVulkan) RetroVulkan::Skip();
         } else if (g_hwVulkan) {
             g.frameNew = false;
             RetroVulkan::Present(g_window, g_hwFrameWidth, g_hwFrameHeight, aspect);
@@ -4082,7 +4109,8 @@ int RetroMain(int argc, wchar_t** argv) {
         // not wait (V-Sync forced off by the driver), a core that waits on the GPU kept the pace by itself, until a PS2
         // game's mission drew at 30 FPS: the frames with nothing new came back at once and the game ran at twice its
         // speed, the sound piling up. The clock holds the loop to the screen's rate; with V-Sync working it is already met.
-        if (locked && !g_coreDraws && frames > 0) PaceTo(refresh);
+        // Minimized, no screen holds the loop either.
+        if (!g_coreDraws && (minimized || (locked && frames > 0))) PaceTo(refresh);
 
         const ULONGLONG tick = GetTickCount64();
         if (tick - lastSave > 10000) {

@@ -85,6 +85,9 @@ void SendBlob(uint8_t kind, const void* data, size_t size);
 // Not at the table yet (connecting, or a friend waiting for the host's game): the game runs on its own meanwhile, which
 // also gets the core going far enough to take a state (the PS2's picture starts with its first frame).
 bool WaitingForState();
+// Whether this player's game cannot hold without holding someone else's: a friend is at the table, or this player is
+// still sitting down. Alone at the table, the game may pause.
+bool Together();
 // Whether this player runs the game for the table (slot 0): its saves are its own; the others' are left alone.
 bool Hosting();
 // Moves what the network has: sends what is queued and handles what arrived. Called on every turn of the main loop.
