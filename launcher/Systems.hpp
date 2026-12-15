@@ -128,6 +128,9 @@ struct Detected {
 };
 
 Detected DetectFile(const std::wstring& path);
+// The .bin and .img files the cue sheets among these files list, in lower case: tracks of a disc (Tekken 3 comes in
+// three files), not games of their own.
+std::vector<std::wstring> SheetTracks(const std::vector<std::wstring>& files);
 // PS3, Xbox 360 and Wii U game folders; PS5 folders and Bloodborne's are read by ReadGameInfo.
 Detected DetectFolder(const std::wstring& folder);
 // The file the emulator opens for a game kept at path: the file itself, or the executable inside a game folder. Empty

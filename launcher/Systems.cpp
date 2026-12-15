@@ -347,14 +347,17 @@ private:
     bool valid = false;
 };
 
-// SLUS_204.68 in SYSTEM.CNF is the serial SLUS-20468.
+// SLUS_204.68 in SYSTEM.CNF is the serial SLUS-20468. The path may have no backslash after the device (Wipeout's
+// cdrom:SCUS_943.01) or name a folder first (Tekken 3's cdrom:\TEKKEN3\SLUS_004.02).
 std::wstring BootSerial(const std::string& cnf) {
-    const size_t colon = cnf.find(":\\");
+    const size_t boot = cnf.find("BOOT"), colon = cnf.find(':', boot == std::string::npos ? 0 : boot);
     if (colon == std::string::npos) return {};
+    std::string name = cnf.substr(colon + 1, cnf.find_first_of(";\r\n", colon) - colon - 1);
+    if (const size_t slash = name.find_last_of("\\/"); slash != std::string::npos) name.erase(0, slash + 1);
     std::wstring serial;
-    for (size_t i = colon + 2; i < cnf.size() && cnf[i] != ';' && cnf[i] != '\r' && cnf[i] != '\n'; ++i) {
-        if (cnf[i] == '_') serial += L'-';
-        else if (cnf[i] != '.') serial += static_cast<wchar_t>(static_cast<unsigned char>(cnf[i]));
+    for (const char character : name) {
+        if (character == '_') serial += L'-';
+        else if (character != '.' && character != ' ') serial += static_cast<wchar_t>(static_cast<unsigned char>(character));
     }
     return serial;
 }
@@ -1055,6 +1058,27 @@ std::wstring TuneEngine(const std::wstring& root, const std::wstring& id) {
     if (report.empty()) report = L"Já estava ajustado.\r\n";
     if (!preset->bios.empty()) report += L"BIOS: coloque em " + root + L"\\bios\\" + preset->bios + L"\r\n";
     return report;
+}
+
+std::vector<std::wstring> SheetTracks(const std::vector<std::wstring>& files) {
+    std::vector<std::wstring> tracks;
+    for (const auto& sheet : files) {
+        if (Extension(sheet) != L".cue") continue;
+        const std::string text = ReadBytes(sheet);
+        for (size_t start = 0; start < text.size();) {
+            size_t end = text.find('\n', start);
+            if (end == std::string::npos) end = text.size();
+            const std::string line = text.substr(start, end - start);
+            start = end + 1;
+            const size_t word = line.find("FILE"), open = line.find('"'), close = line.rfind('"');
+            if (word == std::string::npos || open == std::string::npos || close <= open) continue;
+            const std::wstring name = Wide(line.substr(open + 1, close - open - 1));
+            const std::wstring extension = Extension(name);
+            if (extension != L".bin" && extension != L".img") continue;
+            tracks.push_back(Lower(name.find(L':') != std::wstring::npos ? name : ParentFolder(sheet) + L"\\" + name));
+        }
+    }
+    return tracks;
 }
 
 Detected DetectFile(const std::wstring& path) {

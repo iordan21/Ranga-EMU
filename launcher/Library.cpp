@@ -317,9 +317,11 @@ void Library::AddRomFolder(const std::wstring& folder, int& added, int& ambiguou
     for (const auto& file : files) {
         if (Extension(file) == L".cue" || Extension(file) == L".m3u") sheets.push_back(Lower(file.substr(0, file.find_last_of(L'.'))));
     }
+    const std::vector<std::wstring> tracks = SheetTracks(files);
     EnsureUnicodeIni(IniPath());
     for (const auto& file : files) {
         const std::wstring extension = Extension(file);
+        if (std::find(tracks.begin(), tracks.end(), Lower(file)) != tracks.end()) continue;
         if ((extension == L".bin" || extension == L".img") &&
             std::find(sheets.begin(), sheets.end(), Lower(file.substr(0, file.find_last_of(L'.')))) != sheets.end())
             continue;
@@ -430,8 +432,10 @@ int Library::ScanGamesFolders(const std::wstring& only) {
         for (const auto& file : files) {
             if (Extension(file) == L".cue" || Extension(file) == L".m3u") sheets.push_back(Lower(file.substr(0, file.find_last_of(L'.'))));
         }
+        const std::vector<std::wstring> tracks = SheetTracks(files);
         for (const auto& file : files) {
             const std::wstring extension = Extension(file);
+            if (std::find(tracks.begin(), tracks.end(), Lower(file)) != tracks.end()) continue;
             if ((extension == L".bin" || extension == L".img") &&
                 std::find(sheets.begin(), sheets.end(), Lower(file.substr(0, file.find_last_of(L'.')))) != sheets.end())
                 continue;
