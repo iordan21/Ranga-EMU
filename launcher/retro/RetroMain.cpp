@@ -2937,6 +2937,19 @@ bool AskText(ranga_text_request& request) {
     return true;
 }
 
+// Puts a file that comes inside this exe (retro.rc) in a folder, when it is not there yet or is another one.
+void PutOwnFile(const wchar_t* resource, const std::wstring& file) {
+    HRSRC found = FindResourceW(nullptr, resource, reinterpret_cast<LPCWSTR>(RT_RCDATA));
+    const HGLOBAL loaded = found != nullptr ? LoadResource(nullptr, found) : nullptr;
+    const auto* bytes = loaded != nullptr ? static_cast<const unsigned char*>(LockResource(loaded)) : nullptr;
+    const DWORD size = found != nullptr ? SizeofResource(nullptr, found) : 0;
+    if (bytes == nullptr || size == 0) return;
+    const auto have = ReadFile(file);
+    if (have.size() == size && std::memcmp(have.data(), bytes, size) == 0) return;
+    const bool written = WriteFile(file, bytes, size);
+    Log("[retro] arquivo do Ranga %s em %s\n", written ? "posto" : "NÃO pôde ser posto", Utf8(file).c_str());
+}
+
 // Ranga's own defaults for a core, applied before the game's options file, which can still change any of them: the
 // OpenGL renderer at about 1080p, and for SwanStation the PS1 BIOS inside the PS3 firmware Sony publishes (ps1_rom.bin,
 // taken from RPCS3's dev_flash), which serves every region.
@@ -2982,11 +2995,15 @@ void ApplyCoreDefaults(const std::wstring& corePath, const std::wstring& systemD
     }
     static const char* const levels[] = {"ruim", "fraco", "bom", "ótimo"};
     Log("[retro] qualidade: %s\n", levels[g_quality]);
-    // Without Sony's, Ranga's own PS1 BIOS (ranga-bios-ps1.bin: OpenBIOS, MIT, built with Ranga's colors in
-    // C:\projetos\sos-ps5\ranga-bios-ps1), which boots most games but not all (Azure Dreams, Wipeout NTSC-U).
+    // Without Sony's, Ranga's own PS1 BIOS (OpenBIOS, MIT, built with Ranga's colors in C:\projetos\sos-ps5\ranga-bios-ps1),
+    // which comes inside this exe as the PS2's does: before 15/12/2026 a friend's Ranga had none and the core used the
+    // older OpenBIOS inside it.
     if (name.rfind(L"swanstation", 0) == 0) {
         const bool sony = GetFileAttributesW((systemDir + L"\\ps1_rom.bin").c_str()) != INVALID_FILE_ATTRIBUTES;
         const char* bios = sony ? "ps1_rom.bin" : "ranga-bios-ps1.bin";
+        PutOwnFile(L"RANGA_BIOS_PS1", systemDir + L"\\ranga-bios-ps1.bin");
+        PutOwnFile(L"RANGA_BIOS_PS1_LICENCA", systemDir + L"\\ranga-bios-ps1.LICENSE.txt");
+        Log("[retro] BIOS do PS1: %s\n", bios);
         for (const char* key : {"swanstation_BIOS_PathNTSCU", "swanstation_BIOS_PathNTSCJ", "swanstation_BIOS_PathPAL"}) g.overrides[key] = bios;
     }
     // With Vulkan, SwanStation draws with it and the N64 goes to paraLLEl-RDP, the accurate renderer that only runs on
@@ -3601,20 +3618,11 @@ int RetroMain(int argc, wchar_t** argv) {
             }
             // Ranga's own BIOS (retro.rc), in the PS2's BIOS folder before the core lists that folder, and the one a
             // game uses unless the player picked another that is there: no player needs their console's BIOS.
-            if (HRSRC found = FindResourceW(nullptr, L"RANGA_BIOS_PS2", reinterpret_cast<LPCWSTR>(RT_RCDATA)); found != nullptr) {
-                const HGLOBAL loaded = LoadResource(nullptr, found);
-                const auto* bytes = loaded != nullptr ? static_cast<const unsigned char*>(LockResource(loaded)) : nullptr;
-                const DWORD size = SizeofResource(nullptr, found);
-                const std::wstring folder = Wide(g.systemDir) + L"\\pcsx2\\bios", file = folder + L"\\ranga-bios-ps2.bin";
-                if (bytes != nullptr && size != 0) {
-                    const auto have = ReadFile(file);
-                    if (have.size() != size || std::memcmp(have.data(), bytes, size) != 0) {
-                        CreateDirectoryW((Wide(g.systemDir) + L"\\pcsx2").c_str(), nullptr);
-                        CreateDirectoryW(folder.c_str(), nullptr);
-                        const bool written = WriteFile(file, bytes, size);
-                        Log("[retro] BIOS do Ranga para o PS2 %s em %s\n", written ? "posto" : "NÃO pôde ser posto", Utf8(file).c_str());
-                    }
-                }
+            const std::wstring folder = Wide(g.systemDir) + L"\\pcsx2\\bios";
+            CreateDirectoryW((Wide(g.systemDir) + L"\\pcsx2").c_str(), nullptr);
+            CreateDirectoryW(folder.c_str(), nullptr);
+            PutOwnFile(L"RANGA_BIOS_PS2", folder + L"\\ranga-bios-ps2.bin");
+            {
                 const auto chosen = g.overrides.find("pcsx2_bios");
                 const bool keep = chosen != g.overrides.end() && !chosen->second.empty() &&
                                   GetFileAttributesW((folder + L"\\" + Wide(chosen->second)).c_str()) != INVALID_FILE_ATTRIBUTES;

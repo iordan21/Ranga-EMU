@@ -4,3 +4,7 @@
 // under the Academic Free License in ps2bios\LICENSE-PS2SDK.txt). ranga_retro puts it in the PS2's BIOS folder, so a PS2
 // game needs no BIOS from the player's console. Inside the exe, as an update carries only the programs and the cores.
 RANGA_BIOS_PS2 RCDATA "ps2bios/ranga-bios-ps2.bin"
+// The PS1's, the same way: OpenBIOS (MIT, the PCSX-Redux authors) with Ranga's colors (C:\projetos\sos-ps5\ranga-bios-ps1),
+// and its license, which goes beside it.
+RANGA_BIOS_PS1 RCDATA "ps1bios/ranga-bios-ps1.bin"
+RANGA_BIOS_PS1_LICENCA RCDATA "ps1bios/LICENSE-OPENBIOS.txt"
