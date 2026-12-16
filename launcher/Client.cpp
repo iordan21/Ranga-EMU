@@ -865,7 +865,7 @@ struct Client {
     // The Switch game's online room (Eden's multiplayer rooms), as the game's core options keep it: 0 off, 1 join,
     // 2 host. The core reads them when the game starts.
     int roomMode = 0;
-    // Joining a Switch room: the hosting PC's own (private, through playit) or one of Eden's public rooms, picked from
+    // Joining a Switch room: the group's own (private) or one of Eden's public rooms, picked from
     // the list (Lobby.hpp), which is fetched again every 15 s while it shows.
     bool roomPublic = false;
     std::mutex lobbyLock;
@@ -2586,8 +2586,16 @@ struct Client {
         WritePrivateProfileStringW(L"Ranga", key, Wide(value).c_str(), ini.c_str());
     }
 
-    // What was typed, else the group's own server of rooms.
-    std::string OrRoomServer(const std::string& typed, RoomKind kind) const { return typed.empty() ? RoomServerAddress(LoadRoomServers(library.Root()), kind) : typed; }
+    // What was typed, else the group's own server of rooms; an address that server took the place of is the server too.
+    std::string OrRoomServer(const std::string& typed, RoomKind kind) const {
+        const RoomServers servers = LoadRoomServers(library.Root());
+        return typed.empty() ? RoomServerAddress(servers, kind) : RoomAddress(servers, kind, typed);
+    }
+    // A game that still keeps the address the rooms had before goes to the server from now on (RoomAddress).
+    void ToRoomServer(const Game& game, std::array<char, 128>& field, const char* key, RoomKind kind) {
+        const std::string now = field.data(), right = RoomAddress(LoadRoomServers(library.Root()), kind, now);
+        if (right != now) SetRoomField(game, field, key, right);
+    }
 
     void LoadOnline(const Game& game) {
         onlineOn = ReadCoreOption(game, "ranga_online") == "ligado";
@@ -2602,6 +2610,7 @@ struct Client {
         std::string name = Utf8(RememberedOnline(L"online_nome"));
         if (name.empty()) name = Utf8(RememberedSwitch(L"jogador"));
         fill(onlineAddress, "ranga_online_endereco", OrRoomServer(Utf8(RememberedOnline(L"online_endereco")), RoomKind::Classics));
+        ToRoomServer(game, onlineAddress, "ranga_online_endereco", RoomKind::Classics);
         fill(onlineName, "ranga_online_nome", name);
         const std::string delayText = ReadCoreOption(game, "ranga_online_atraso");
         const int delay = std::atoi(delayText.c_str());
@@ -2631,6 +2640,7 @@ struct Client {
         std::string name = Utf8(RememberedOnline(L"online_nome"));
         if (name.empty()) name = Utf8(RememberedSwitch(L"jogador"));
         fill(room3dsAddress, "citra_sala_endereco", OrRoomServer(Utf8(RememberedOnline(L"sala3ds_endereco")), RoomKind::N3ds));
+        ToRoomServer(game, room3dsAddress, "citra_sala_endereco", RoomKind::N3ds);
         fill(room3dsName, "citra_sala_nome", name);
         fill(room3dsPassword, "citra_sala_senha", Utf8(RememberedOnline(L"sala3ds_senha")));
         server3dsPassword.fill(0);
@@ -2667,9 +2677,10 @@ struct Client {
                     value.copy(field.data(), field.size() - 1);
                     if (value != own) WriteCoreOption(*game, key, value);
                 };
-                fill(roomAddress, "eden_sala_endereco", L"sala_endereco", roomPublic ? "" : OrRoomServer(kPrivateSwitchRoom, RoomKind::Switch).c_str());
+                fill(roomAddress, "eden_sala_endereco", L"sala_endereco", roomPublic ? "" : OrRoomServer("", RoomKind::Switch).c_str());
                 // A public room is only the one picked from the list, never the private one remembered for the others.
                 if (roomPublic && roomAddress.data() == Utf8(RememberedSwitch(L"sala_endereco"))) SetRoomField(*game, roomAddress, "eden_sala_endereco", "");
+                ToRoomServer(*game, roomAddress, "eden_sala_endereco", RoomKind::Switch);
                 fill(roomPort, "eden_sala_porta", L"sala_porta", "24872");
                 fill(roomPassword, "eden_sala_senha", L"sala_senha", "");
                 // The player's name is one for every Switch game: the one last typed wins over what the game kept.
@@ -2697,8 +2708,6 @@ struct Client {
 
     // What was last typed for a Switch game (the player's name, the room), kept beside the emulators' choices so the
     // next game starts with it.
-    // The hosting PC's Switch room through its playit tunnel (UDP), for anyone joining the private room.
-    static constexpr const char* kPrivateSwitchRoom = RANGA_SALA_SWITCH_PRIVADA;
 
     void RefreshLobby(bool force) {
         if (lobbyBusy) return;
@@ -2742,7 +2751,7 @@ struct Client {
         WriteCoreOption(game, key, value);
     }
 
-    // Private: back to the room last typed (the hosting PC's through playit when none was). Public: the list.
+    // Private: back to the room last typed (the group's server when none was). Public: the list.
     void SetRoomPublic(const Game& game, bool on) {
         roomPublic = on;
         WriteCoreOption(game, "ranga_sala_tipo", on ? "publica" : "privada");
@@ -2754,7 +2763,7 @@ struct Client {
             return;
         }
         std::string address = Utf8(RememberedSwitch(L"sala_endereco")), port = Utf8(RememberedSwitch(L"sala_porta"));
-        SetRoomField(game, roomAddress, "eden_sala_endereco", address.empty() ? OrRoomServer(kPrivateSwitchRoom, RoomKind::Switch) : address);
+        SetRoomField(game, roomAddress, "eden_sala_endereco", OrRoomServer(address, RoomKind::Switch));
         SetRoomField(game, roomPort, "eden_sala_porta", port.empty() ? "24872" : port);
         SetRoomField(game, roomPassword, "eden_sala_senha", Utf8(RememberedSwitch(L"sala_senha")));
     }
@@ -4423,7 +4432,7 @@ struct Client {
             if (ImGui::Combo("##room", &roomMode, modes, 3)) WriteCoreOption(game, "eden_sala", modeValues[roomMode]);
             if (roomMode == 1) {
                 label("Tipo de sala");
-                if (ImGui::RadioButton("Privada (a sua, pelo playit)", !roomPublic) && roomPublic) SetRoomPublic(game, false);
+                if (ImGui::RadioButton("Privada (a do grupo)", !roomPublic) && roomPublic) SetRoomPublic(game, false);
                 ImGui::SameLine();
                 if (ImGui::RadioButton("Pública (lista do Eden)", roomPublic) && !roomPublic) SetRoomPublic(game, true);
             }
@@ -4442,7 +4451,7 @@ struct Client {
                     field("Endereço", "##roomAddress", roomAddress, "eden_sala_endereco", L"sala_endereco");
                     ProbeButton("switch", roomAddress.data(), std::atoi(roomPort.data()) > 0 ? std::atoi(roomPort.data()) : 24872, false, scale);
                 }
-                // Joining with "address:port" (as playit shows it), that port is the one used: the field is not shown,
+                // Joining with "address:port", that port is the one used: the field is not shown,
                 // so a leftover 24872 there can no longer look like it matters.
                 const std::string address = roomAddress.data();
                 const size_t colon = address.rfind(':');
@@ -4470,7 +4479,7 @@ struct Client {
                 ImGui::PushTextWrapPos(0);
                 if (roomMode == 1 && !typed) ImGui::TextDisabled("Sala pública: outras pessoas podem estar nela e ver o seu apelido; no jogo, só joga com você quem entrar na mesma partida. A sala é de outra pessoa e pode sair do ar.");
                 else if (roomMode == 1) ImGui::TextDisabled("Cole o endereço como o dono da sala passou; \"endereço:porta\" junto também serve, e aí a porta pode ficar vazia. Senha só se a sala tiver.");
-                else ImGui::TextDisabled("A sala abre junto com o jogo, na porta escolhida (vazia = 24872), em UDP. Para amigos de fora entrarem, aponte um túnel UDP (playit, por exemplo) para 127.0.0.1 nessa porta e passe a eles o endereço do túnel.");
+                else ImGui::TextDisabled("A sala abre junto com o jogo, na porta escolhida (vazia = 24872), em UDP. Para amigos de fora entrarem, abra essa porta no roteador para este PC e passe a eles o seu IP público.");
                 ImGui::TextDisabled("No jogo, todos escolhem o modo sem fio local / LAN, não o online da Nintendo. Todos precisam da mesma versão do emulador e do jogo.");
                 ImGui::PopTextWrapPos();
             }
@@ -4839,7 +4848,7 @@ struct Client {
             if (onlineAddress[0] == 0) {
                 ImGui::SetCursorPosX(labelWidth);
                 ImGui::PushStyleColor(ImGuiCol_Text, Color(kAmber));
-                ImGui::TextUnformatted("Falta o endereço da sala (o do playit que o dono passou).");
+                ImGui::TextUnformatted("Falta o endereço da sala.");
                 ImGui::PopStyleColor();
             }
             ImGui::SetCursorPosX(labelWidth);
@@ -4909,7 +4918,7 @@ struct Client {
 
     // The Xbox's System Link (its LAN play) over the internet or the house: xemu sends the Xbox's network frames to
     // the hub of the PC that hosts (ranga-sala --hub-xbox, UDP 24875 beside the classics' server) and the hub passes
-    // them to the others. A playit UDP tunnel to that port carries it to friends far away.
+    // them to the others. The group's server runs the same hub for friends far away.
     // The PS2's network adaptor, for a game's own online (SOCOM, Burnout and the like, on fan servers): off by default,
     // as it is only good to those games. On, ranga_retro also puts the network configuration on the memory card when the
     // card has none (Ps2Rede.cpp), and keeps the adaptor off at a Ranga table.
@@ -4968,9 +4977,8 @@ struct Client {
             ImGui::SetCursorPosX(labelWidth);
             ImGui::PushTextWrapPos(0);
             ImGui::TextDisabled("Para jogos com System Link no menu (Halo, por exemplo). Todos põem o "
-                                "mesmo endereço: o do túnel UDP do playit para a porta %d do PC que hospeda (ou, na mesma casa, o "
-                                "192.168... desse PC com a porta %d). No jogo, escolha System Link. O hub roda junto com a sala dos "
-                                "clássicos.", XboxHubPort(library.Root()), XboxHubPort(library.Root()));
+                                "mesmo endereço: o do servidor das salas do grupo (ou, na mesma casa, o 192.168... do PC que hospeda, "
+                                "com a porta %d). No jogo, escolha System Link. O hub roda junto com a sala dos clássicos.", XboxHubPort(library.Root()));
             ImGui::PopTextWrapPos();
         }
         ImGui::EndDisabled();
@@ -5710,7 +5718,7 @@ struct Client {
 
     // The PSP's own online: its local wireless (ad hoc), through a public PRO ad hoc server kept by fans. PPSSPP's
     // server takes a fixed port (27312) and a plain IP, and the players' consoles then talk to each other directly, so
-    // a playit tunnel cannot carry it; the public servers can, when the players' routers let the games through (UPnP).
+    // a tunnel cannot carry it; the public servers can, when the players' routers let the games through (UPnP).
     // PPSSPP's core takes the server's IP as 12 options of one digit each (three per part, zeros in front).
     static void WritePspServerIp(const Game& game, const std::string& address) {
         int parts[4] = {}, count = 0;
@@ -5863,18 +5871,17 @@ struct Client {
         ImGui::SetCursorPosX(labelWidth);
         ImGui::PushTextWrapPos(0);
         if (classics)
-            ImGui::TextDisabled("Uma sala só serve para todos os jogos clássicos. Precisa de um túnel TCP do playit para 127.0.0.1 nesta porta; "
-                                "o endereço do túnel é o que todos (você também, ou 127.0.0.1:porta) põem em \"Endereço da sala\". "
-                                "O hub do System Link do Xbox roda junto, na porta UDP %d (túnel UDP do playit para ela).", XboxHubPort(library.Root()));
+            ImGui::TextDisabled("Uma sala só serve para todos os jogos clássicos. Esta atende quem está na mesma casa; com amigos de fora, "
+                                "todos usam o servidor das salas do grupo. O hub do System Link do Xbox roda junto, na porta UDP %d.", XboxHubPort(library.Root()));
         else if (ps3)
             ImGui::TextDisabled("O RPCN deste PC, sem e-mail e sem cadastro: cada PS3 cria a própria conta ao entrar. Na mesma casa, todos põem "
-                                "o 192.168... deste PC com a porta 31313. Pela internet, os PS3 se ligam direto um no outro, então o túnel do "
-                                "playit não serve: o roteador deste PC precisa encaminhar TCP 31313 e UDP 3657 para ele (uma vez, na "
+                                "o 192.168... deste PC com a porta 31313. Pela internet, os PS3 se ligam direto um no outro, então o "
+                                "roteador deste PC precisa encaminhar TCP 31313 e UDP 3657 para ele (uma vez, na "
                                 "página do roteador). Os jogadores não precisam abrir nada. O endereço, então, é o IP público deste "
                                 "PC com :31313.");
         else
-            ImGui::TextDisabled("Uma sala serve para todos os jogos de 3DS. Precisa de um túnel UDP do playit para 127.0.0.1 nesta porta; "
-                                "o endereço do túnel é o que todos (você também, ou 127.0.0.1:porta) põem em \"Endereço da sala\".");
+            ImGui::TextDisabled("Uma sala serve para todos os jogos de 3DS. Esta atende quem está na mesma casa; com amigos de fora, "
+                                "todos usam o servidor das salas do grupo.");
         ImGui::PopTextWrapPos();
         label("Porta");
         // RPCN's port is the one in its rpcn.cfg (31313).
@@ -6018,7 +6025,7 @@ struct Client {
         ImGui::SetCursorPosX(labelWidth);
         ImGui::PushTextWrapPos(0);
         ImGui::TextDisabled("A sala fica aberta sozinha, sem jogo aberto. Todos, inclusive você, usam \"Entrar em uma sala\"; qualquer um cria o grupo no jogo. "
-                            "Cada sala precisa de um túnel UDP do playit para 127.0.0.1 na porta dela.");
+                            "Com amigos de fora, todos usam o servidor das salas do grupo.");
         ImGui::PopTextWrapPos();
         for (Room& room : rooms) {
             ImGui::PushID(Utf8(room.id).c_str());
@@ -6911,19 +6918,19 @@ struct Client {
         ImGui::EndChild();
     }
 
-    // The room a game will join when it opens, to test first: the ways there in order (the group's server, then its
-    // reserve; or the game's own address) and the core option a way goes in. False when the game plays offline, or when
-    // this PC hosts that room and there is no other way (the game then joins it here, at 127.0.0.1: Runner).
+    // The room a game will join when it opens, to test first: the group's server, or the game's own address, and the
+    // core option it goes in. False when the game plays offline, or when this PC keeps a room open and the game is not
+    // set to the group's server (it then joins it here, at 127.0.0.1: Runner).
     struct RoomPlan {
         RoomKind kind = RoomKind::Classics;
-        std::vector<std::string> ways;
-        std::string option;
+        std::string way, option;
         int port = 0;
         bool tcp = false;
-        bool hosted = false; // the reserve is this PC's own room: the game goes to it at 127.0.0.1 (Runner)
+        bool group = false; // way is the group's server
     };
     bool RoomToCheck(const Game& game, RoomPlan& plan) {
         std::string address;
+        bool hosted = false; // this PC keeps a room of that kind open
         const std::wstring& root = library.Root();
         if (game.system == L"SWITCH" && ReadCoreOption(game, "eden_sala") == "entrar") {
             plan.kind = RoomKind::Switch;
@@ -6933,7 +6940,7 @@ struct Client {
             if (plan.port <= 0) plan.port = 24872;
             if (!address.empty() && address.find(':') == std::string::npos && plan.port != 24872) address += ":" + std::to_string(plan.port);
             if (RoomServerEnabled(root)) {
-                for (const Room& room : LoadRooms(root)) plan.hosted = plan.hosted || RoomRunning(root, room);
+                for (const Room& room : LoadRooms(root)) hosted = hosted || RoomRunning(root, room);
             }
         } else if (game.system == L"3DS" && ReadCoreOption(game, "citra_sala") == "entrar") {
             plan.kind = RoomKind::N3ds;
@@ -6953,22 +6960,21 @@ struct Client {
             plan.option = "xemu_network_udp_remote";
             address = ReadCoreOption(game, "xemu_network_udp_remote");
             plan.port = 24875;
-            plan.hosted = RoomServerEnabled(root) && ExtraRunning(root, Extra::Classics);
+            hosted = RoomServerEnabled(root) && ExtraRunning(root, Extra::Classics);
         } else {
             return false;
         }
         const RoomServers servers = LoadRoomServers(root);
-        plan.ways = RoomWays(servers, plan.kind, address);
-        const bool own = plan.ways.front() == RoomServerAddress(servers, plan.kind);
-        if (plan.kind == RoomKind::Xbox && !own) return false;
-        if (plan.hosted && !own) return false;
+        plan.way = RoomAddress(servers, plan.kind, address);
+        plan.group = !plan.way.empty() && plan.way == RoomServerAddress(servers, plan.kind);
+        if ((hosted || plan.kind == RoomKind::Xbox) && !plan.group) return false;
         return !address.empty();
     }
 
     std::atomic<bool> playChecking{false}; // the room is being tested before the game opens
 
     void Play(Game& game) {
-        // With a room to join, it is asked first (3 s at most for each way, in the background): a room that does not
+        // With a room to join, it is asked first (3 s at most, in the background): a room that does not
         // answer is said before the game opens, instead of the game finding out in the middle of a race.
         // (A press can reach here twice in a frame, from the button and from the pad; the second waits for the test.)
         if (playChecking) return;
@@ -6976,16 +6982,8 @@ struct Client {
         if (RoomToCheck(game, plan)) {
             playChecking = true;
             std::thread([this, id = game.titleId, plan] {
-                int answered = -1;
-                for (int i = 0; i < static_cast<int>(plan.ways.size()) && answered < 0; ++i) {
-                    const std::string& way = plan.ways[static_cast<size_t>(i)];
-                    bool good = false;
-                    // The reserve in this very PC, or an Xbox hub behind playit: nothing to ask.
-                    if (i > 0 && (plan.hosted || plan.kind == RoomKind::Xbox)) good = true;
-                    else if (plan.kind == RoomKind::Xbox) good = ProbeRoom(way.substr(0, way.find(':')), 24873, true) >= 0;
-                    else good = ProbeRoom(way, plan.port, plan.tcp) >= 0;
-                    if (good) answered = i;
-                }
+                const bool answered = plan.kind == RoomKind::Xbox ? ProbeRoom(plan.way.substr(0, plan.way.find(':')), 24873, true) >= 0
+                                                                  : ProbeRoom(plan.way, plan.port, plan.tcp) >= 0;
                 std::lock_guard guard(probeLock);
                 checkedPlay = {id, true, answered, plan};
             }).detach();
@@ -6998,7 +6996,7 @@ struct Client {
     struct PlayCheck {
         std::wstring titleId;
         bool ready = false;
-        int answered = -1; // the way that answered; -1: none
+        bool answered = false;
         RoomPlan plan;
     } checkedPlay;
 
@@ -7010,24 +7008,12 @@ struct Client {
             check = std::exchange(checkedPlay, PlayCheck{});
         }
         playChecking = false;
-        const auto play = [this, id = check.titleId](const std::string& way, const std::string& option) {
+        // The group's server goes in for this run even when the game still keeps an address from before.
+        const auto play = [this, id = check.titleId, way = check.plan.group ? check.plan.way : "", option = check.plan.group ? check.plan.option : ""] {
             for (auto& game : library.Games()) if (game.titleId == id) return PlayNow(game, way, option);
         };
-        const bool several = check.plan.ways.size() > 1;
-        if (check.answered == 0) {
-            if (several) play(check.plan.ways[0], check.plan.option);
-            else play("", "");
-        } else if (check.answered > 0) {
-            // Said, and not just done: who is on the group's server and who is on the reserve don't see each other.
-            Confirm(L"O servidor das salas não respondeu. Dá para jogar pela sala reserva (o PC do dono), mas só com quem também entrar por ela. "
-                    L"Avise seus amigos.\n\nJogar pela reserva?",
-                    [play, way = check.plan.ways[static_cast<size_t>(check.answered)], option = check.plan.hosted ? std::string() : check.plan.option] { play(way, option); });
-        } else if (several) {
-            Confirm(L"Nem o servidor das salas nem a sala reserva responderam: o online não vai funcionar agora.\n\nJogar mesmo assim?", [play] { play("", ""); });
-        } else {
-            Confirm(L"A sala " + Wide(check.plan.ways[0]) + L" não respondeu: o online não vai funcionar agora (servidor desligado, "
-                    L"túnel do playit fora ou endereço errado).\n\nJogar mesmo assim?", [play] { play("", ""); });
-        }
+        if (check.answered) play();
+        else Confirm(L"A sala " + Wide(check.plan.way) + L" não respondeu: o online não vai funcionar agora (servidor desligado ou endereço errado).\n\nJogar mesmo assim?", play);
     }
 
     // way: the room that answered; option: the core option it goes in for this run (empty: the game's own address).
@@ -8834,7 +8820,7 @@ struct Client {
             invite.mode = "switch";
             const std::string port = ReadCoreOption(game, "eden_sala_porta");
             invite.address = ReadCoreOption(game, "eden_sala_endereco");
-            if (!invite.address.empty() && !port.empty()) invite.address += ":" + port;
+            if (!invite.address.empty() && !port.empty() && invite.address.find(':') == std::string::npos) invite.address += ":" + port;
         } else if (game.system == L"3DS" && ReadCoreOption(game, "citra_sala") == "entrar") {
             invite.mode = "3ds";
             invite.address = ReadCoreOption(game, "citra_sala_endereco");
@@ -8844,7 +8830,7 @@ struct Client {
             invite.table = TableCode(game);
         }
         if (invite.address.empty()) invite.mode.clear();
-        else invite.address = RoomWays(LoadRoomServers(library.Root()), invite.mode == "switch" ? RoomKind::Switch : invite.mode == "3ds" ? RoomKind::N3ds : RoomKind::Classics, invite.address).front();
+        else invite.address = RoomAddress(LoadRoomServers(library.Root()), invite.mode == "switch" ? RoomKind::Switch : invite.mode == "3ds" ? RoomKind::N3ds : RoomKind::Classics, invite.address);
         return invite;
     }
 
@@ -11081,24 +11067,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             return error.empty() ? 0 : 1;
         }
     }
-    // RangaEmu.exe --servidor-salas <host|nenhum>: tells the central which server has the group's rooms, with this PC's
-    // own playit addresses (the last typed ones) as the reserve. Only the owner's PC has the key.
+    // RangaEmu.exe --servidor-salas <host|nenhum>: tells the central which server has the group's rooms, and the addresses
+    // it took the place of (RoomAddress), as this PC knows them. Only the owner's PC has the key.
     if (const wchar_t* at = commandLine != nullptr ? wcsstr(commandLine, L"--servidor-salas ") : nullptr; at != nullptr) {
         std::wstring host = at + 17;
         while (!host.empty() && (host.front() == L' ' || host.front() == L'"')) host.erase(0, 1);
         host = host.substr(0, host.find_first_of(L" \""));
         const std::wstring ini = root + L"\\engines.ini";
         std::string text = "servidor\t" + (host == L"nenhum" ? "" : Utf8(host)) + "\n";
-        const auto reserve = [&](const char* key, const wchar_t* section, const wchar_t* name, const wchar_t* portName) {
-            std::string address = Utf8(ReadIni(ini, section, name, L""));
-            if (address.empty() || address.rfind("127.", 0) == 0 || address.rfind("192.168.", 0) == 0 || address.rfind("10.", 0) == 0 || address == "localhost") return;
-            if (portName != nullptr && address.find(':') == std::string::npos) address += ":" + Utf8(ReadIni(ini, section, portName, L"24872"));
-            text += std::string(key) + "\t" + address + "\n";
-        };
-        reserve("switch", L"SWITCH", L"sala_endereco", L"sala_porta");
-        reserve("3ds", L"Ranga", L"sala3ds_endereco", nullptr);
-        reserve("classicos", L"Ranga", L"online_endereco", nullptr);
-        reserve("xbox", L"Ranga", L"xbox_hub", nullptr);
         // The group's code goes too: the central hands it with the addresses to every account, and each friend's
         // Ranga then brings it to the tables (net/RangaNet.hpp kDenied).
         {
@@ -11106,7 +11082,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             for (const wchar_t c : ReadIni(ini, L"Ranga", L"grupo", L"")) if (iswalnum(c) || c == L'-' || c == L'_') group += c;
             if (!group.empty()) text += "grupo\t" + Utf8(group) + "\n";
         }
-        const RoomServers servers = ReadRoomServers(text);
+        RoomServers servers = ReadRoomServers(text);
+        const RoomServers before = LoadRoomServers(root);
+        std::copy(std::begin(before.old), std::end(before.old), std::begin(servers.old));
         std::wstring result;
         if (host != L"nenhum" && servers.host.empty()) result = L"servidor das salas: o endereço não vale (só o nome ou o IP, sem porta)";
         else if (const HttpResult got = OwnerCall(root, "POST", "/dono/salas", WriteRoomServers(servers)); got.status != 200)
@@ -11114,8 +11092,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
         else {
             SaveRoomServers(root, servers);
             result = L"servidor das salas: " + (servers.host.empty() ? std::wstring(L"nenhum, todos voltam aos endereços de antes") : Wide(servers.host));
-            static const wchar_t* names[] = {L"Switch", L"3DS", L"clássicos", L"Xbox"};
-            for (int i = 0; i < 4 && !servers.host.empty(); ++i) result += std::wstring(L" | ") + names[i] + (servers.reserve[i].empty() ? L" SEM reserva" : L" com reserva");
         }
         WriteTextLine(root + L"\\salas\\publicar.log", result);
         return result.find(L"NÃO") != std::wstring::npos || result.find(L"não vale") != std::wstring::npos ? 1 : 0;

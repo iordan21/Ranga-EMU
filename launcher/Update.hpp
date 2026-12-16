@@ -4,7 +4,7 @@
 // Ranga updating itself from the PC that hosts. That PC publishes a version (PublishUpdate): Ranga's programs and the
 // cores, copied to salas\atualizacao with a list of their SHA-256 (manifest.txt) signed with the key only that PC has
 // (salas\chave-atualizacao.bin, ECDSA P-256). The table server (tools\ranga-sala.exe) hands them out over HTTP on its
-// own port, so the friends' Ranga reaches them through the same playit tunnel as online play. Every other Ranga
+// own port, so the friends' Ranga reaches them through the same address as online play. Every other Ranga
 // checks when it opens (CheckUpdate): only a list signed with that key counts, and only files whose hash matches it
 // are put in place. Keys, firmware, BIOS and games are never part of it.
 

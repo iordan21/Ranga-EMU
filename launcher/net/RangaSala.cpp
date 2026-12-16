@@ -8,7 +8,7 @@
 //
 // --hub-xbox: the Xbox's System Link hub, on UDP. Each player's xemu (its udp network backend) sends the Xbox's
 // Ethernet frames here and the hub passes every frame to all the others it heard from in the last minute, as a
-// network switch would; the reply goes back to where each frame came from, so a playit UDP tunnel carries it.
+// network switch would; the reply goes back to where each frame came from, so a UDP tunnel carries it.
 //
 // On the same port it answers plain HTTP too:
 //   --atualizacao  hands out Ranga's published update (Update.hpp): GET /ranga/manifest, /ranga/manifest.sig, /ranga/f/...
@@ -17,7 +17,7 @@
 //   --grupo        the group's code: profiles and chat answer only a Ranga that sends it (X-Ranga-Grupo), so a stranger
 //                  who finds the address reads and writes nothing. Updates stay open (they are signed anyway).
 //
-// On the PC that hosts it listens on 127.0.0.1, where a playit tunnel reaches it; --lan opens it to every network,
+// On the PC that hosts it listens on 127.0.0.1, where only this PC reaches it; --lan opens it to every network,
 // which is what a server of its own (Oracle Cloud, launcher/net/oracle) needs.
 
 #ifdef _WIN32
@@ -137,7 +137,7 @@ struct Player {
 
 // The published update (salas\atualizacao, made by the hosting Ranga): manifest.txt, manifest.sig and files\.
 std::string g_updates;
-// The group's code (--grupo); empty: profiles and chat are open, as on the hosting PC behind playit.
+// The group's code (--grupo); empty: profiles and chat are open, as on the hosting PC.
 std::string g_group;
 // --mesas-com-codigo: the tables too ask for the group's code (RangaNet.hpp kDenied).
 bool g_tablesNeedGroup = false;

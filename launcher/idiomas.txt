@@ -1111,10 +1111,10 @@ Room type
 Тип комнаты
 Tipo de sala
 
-Privada (a sua, pelo playit)
-Private (yours, through playit)
-Приватная (ваша, через playit)
-Privada (la tuya, por playit)
+Privada (a do grupo)
+Private (the group's)
+Приватная (комната группы)
+Privada (la del grupo)
 
 Pública (lista do Eden)
 Public (Eden's list)
@@ -1161,10 +1161,10 @@ Paste the address the way the room's owner gave it; \"address:port\" together al
 Вставьте адрес так, как его дал владелец комнаты; можно и вместе «адрес:порт» — тогда порт можно оставить пустым. Пароль — только если он есть у комнаты.
 Pega la dirección tal como te la pasó el dueño de la sala; \"dirección:puerto\" junto también sirve, y entonces el puerto puede quedar vacío. Contraseña solo si la sala tiene.
 
-A sala abre junto com o jogo, na porta escolhida (vazia = 24872), em UDP. Para amigos de fora entrarem, aponte um túnel UDP (playit, por exemplo) para 127.0.0.1 nessa porta e passe a eles o endereço do túnel.
-The room opens with the game, on the chosen port (empty = 24872), over UDP. For friends outside to join, point a UDP tunnel (playit, for example) to 127.0.0.1 on that port and give them the tunnel's address.
-Комната открывается вместе с игрой на выбранном порту (пусто = 24872), по UDP. Чтобы друзья извне могли войти, направьте UDP-туннель (например, playit) на 127.0.0.1 на этом порту и дайте им адрес туннеля.
-La sala se abre junto con el juego, en el puerto elegido (vacío = 24872), por UDP. Para que entren amigos de fuera, apunta un túnel UDP (playit, por ejemplo) a 127.0.0.1 en ese puerto y pásales la dirección del túnel.
+A sala abre junto com o jogo, na porta escolhida (vazia = 24872), em UDP. Para amigos de fora entrarem, abra essa porta no roteador para este PC e passe a eles o seu IP público.
+The room opens with the game, on the chosen port (empty = 24872), over UDP. For friends outside to join, open that port on your router to this PC and give them your public IP.
+Комната открывается вместе с игрой на выбранном порту (пусто = 24872), по UDP. Чтобы друзья извне могли войти, откройте этот порт на роутере для этого ПК и дайте им свой внешний IP.
+La sala se abre junto con el juego, en el puerto elegido (vacío = 24872), por UDP. Para que entren amigos de fuera, abre ese puerto en el router hacia este PC y pásales tu IP pública.
 
 No jogo, todos escolhem o modo sem fio local / LAN, não o online da Nintendo. Todos precisam da mesma versão do emulador e do jogo.
 In the game, everyone chooses local wireless / LAN mode, not Nintendo's online. Everyone needs the same version of the emulator and of the game.
@@ -1326,10 +1326,10 @@ The host's delay counts: less is faster, more handles a bad connection without s
 Действует задержка хоста: меньше — быстрее, больше — выдерживает плохое соединение без рывков.
 Vale el retraso de quien hospeda: menos es más rápido, más aguanta una conexión mala sin trabarse.
 
-Falta o endereço da sala (o do playit que o dono passou).
-The room address is missing (the playit one the owner gave you).
-Не указан адрес комнаты (адрес playit, который дал владелец).
-Falta la dirección de la sala (la de playit que te pasó el dueño).
+Falta o endereço da sala.
+The room address is missing.
+Не указан адрес комнаты.
+Falta la dirección de la sala.
 
 Todos abrem o mesmo jogo (o mesmo arquivo) com o mesmo endereço. Quem abrir primeiro é o anfitrião: os outros entram no jogo dele, até 4 jogadores, cada um com o próprio controle. Os estados (salvar/carregar) ficam desligados enquanto joga online, e o save de quem entra não é mexido.
 Everyone opens the same game (the same file) with the same address. Whoever opens first is the host: the others join their game, up to 4 players, each with their own controller. States (save/load) are off while playing online, and the save of whoever joins isn't touched.
@@ -1371,10 +1371,10 @@ Hub address
 Адрес хаба
 Dirección del hub
 
-Para jogos com System Link no menu (Halo, por exemplo). Todos põem o mesmo endereço: o do túnel UDP do playit para a porta %d do PC que hospeda (ou, na mesma casa, o 192.168... desse PC com a porta %d). No jogo, escolha System Link. O hub roda junto com a sala dos clássicos.
-For games with System Link in the menu (Halo, for example). Everyone puts the same address: the playit UDP tunnel's for port %d of the hosting PC (or, in the same house, that PC's 192.168... with port %d). In the game, choose System Link. The hub runs along with the classics room.
-Для игр с System Link в меню (например, Halo). Все указывают один адрес: UDP-туннеля playit на порт %d ПК-хоста (или, в одном доме, 192.168... этого ПК с портом %d). В игре выберите System Link. Хаб работает вместе с комнатой классики.
-Para juegos con System Link en el menú (Halo, por ejemplo). Todos ponen la misma dirección: la del túnel UDP de playit al puerto %d del PC que hospeda (o, en la misma casa, la 192.168... de ese PC con el puerto %d). En el juego, elige System Link. El hub funciona junto con la sala de los clásicos.
+Para jogos com System Link no menu (Halo, por exemplo). Todos põem o mesmo endereço: o do servidor das salas do grupo (ou, na mesma casa, o 192.168... do PC que hospeda, com a porta %d). No jogo, escolha System Link. O hub roda junto com a sala dos clássicos.
+For games with System Link in the menu (Halo, for example). Everyone puts the same address: the group's rooms server (or, in the same house, the hosting PC's 192.168... with port %d). In the game, choose System Link. The hub runs along with the classics room.
+Для игр с System Link в меню (например, Halo). Все указывают один адрес: сервера комнат группы (или, в одном доме, 192.168... ПК-хоста с портом %d). В игре выберите System Link. Хаб работает вместе с комнатой классики.
+Para juegos con System Link en el menú (Halo, por ejemplo). Todos ponen la misma dirección: la del servidor de las salas del grupo (o, en la misma casa, la 192.168... del PC que hospeda, con el puerto %d). En el juego, elige System Link. El hub funciona junto con la sala de los clásicos.
 
 Cache de shaders
 Shader cache
@@ -1481,11 +1481,6 @@ Where to play
 Где играть
 Dónde jugar
 
-Para jogos com multijogador local do PSP (Monster Hunter, Tekken, Ridge Racer...). Todos escolhem o mesmo servidor e, no jogo, o modo ad hoc / multijogador local. É um servidor público de fãs, não o playit: os PSPs conversam direto entre si, então depende do roteador de cada um deixar passar (UPnP ligado). Se não conectar, é o roteador.
-For games with PSP local multiplayer (Monster Hunter, Tekken, Ridge Racer...). Everyone chooses the same server and, in the game, ad hoc / local multiplayer mode. It's a public fan server, not playit: the PSPs talk directly to each other, so it depends on each person's router letting it through (UPnP on). If it doesn't connect, it's the router.
-Для игр с локальным мультиплеером PSP (Monster Hunter, Tekken, Ridge Racer...). Все выбирают один сервер, а в игре — режим ad hoc / локальный мультиплеер. Это публичный фанатский сервер, а не playit: PSP общаются напрямую, поэтому всё зависит от того, пропускает ли это роутер каждого (UPnP включён). Если не подключается — дело в роутере.
-Para juegos con multijugador local de PSP (Monster Hunter, Tekken, Ridge Racer...). Todos eligen el mismo servidor y, en el juego, el modo ad hoc / multijugador local. Es un servidor público de fans, no playit: las PSP hablan directamente entre sí, así que depende de que el router de cada uno lo deje pasar (UPnP activado). Si no conecta, es el router.
-
 Este PC liga o servidor do PSP quando o jogo abrir. Os outros da casa escolhem \"entrar no PC de outro\" com o endereço %s. Depois, no jogo, todos entram no modo ad hoc / multijogador local. Se o Windows perguntar, permita a rede privada.
 This PC starts the PSP server when the game opens. The others in the house choose \"join someone else's PC\" with the address %s. Then, in the game, everyone enters ad hoc / local multiplayer mode. If Windows asks, allow the private network.
 Этот ПК запускает сервер PSP при открытии игры. Остальные в доме выбирают «подключиться к чужому ПК» с адресом %s. Затем в игре все входят в режим ad hoc / локальный мультиплеер. Если Windows спросит, разрешите частную сеть.
@@ -1516,20 +1511,20 @@ This PC's 3DS room (server)
 Комната 3DS этого ПК (сервер)
 Sala de 3DS de este PC (servidor)
 
-Uma sala só serve para todos os jogos clássicos. Precisa de um túnel TCP do playit para 127.0.0.1 nesta porta; o endereço do túnel é o que todos (você também, ou 127.0.0.1:porta) põem em \"Endereço da sala\". O hub do System Link do Xbox roda junto, na porta UDP %d (túnel UDP do playit para ela).
-One room works for every classic game. It needs a playit TCP tunnel to 127.0.0.1 on this port; the tunnel's address is what everyone (you too, or 127.0.0.1:port) puts in \"Room address\". The Xbox System Link hub runs along with it, on UDP port %d (a playit UDP tunnel to it).
-Одна комната подходит для всех классических игр. Нужен TCP-туннель playit на 127.0.0.1 на этом порту; адрес туннеля все (и вы тоже, или 127.0.0.1:порт) указывают в поле «Адрес комнаты». Вместе с ней работает хаб Xbox System Link на UDP-порту %d (UDP-туннель playit на него).
-Una sala sirve para todos los juegos clásicos. Necesita un túnel TCP de playit a 127.0.0.1 en este puerto; la dirección del túnel es la que todos (tú también, o 127.0.0.1:puerto) ponen en \"Dirección de la sala\". El hub de System Link de Xbox funciona junto, en el puerto UDP %d (túnel UDP de playit hacia él).
+Uma sala só serve para todos os jogos clássicos. Esta atende quem está na mesma casa; com amigos de fora, todos usam o servidor das salas do grupo. O hub do System Link do Xbox roda junto, na porta UDP %d.
+One room works for every classic game. This one serves people in the same house; with friends outside, everyone uses the group's rooms server. The Xbox System Link hub runs along with it, on UDP port %d.
+Одна комната подходит для всех классических игр. Эта — для тех, кто в том же доме; с друзьями извне все используют сервер комнат группы. Вместе с ней работает хаб Xbox System Link на UDP-порту %d.
+Una sala sirve para todos los juegos clásicos. Esta atiende a quienes están en la misma casa; con amigos de fuera, todos usan el servidor de las salas del grupo. El hub de System Link de Xbox funciona junto, en el puerto UDP %d.
 
-O RPCN deste PC, sem e-mail e sem cadastro: cada PS3 cria a própria conta ao entrar. Na mesma casa, todos põem o 192.168... deste PC com a porta 31313. Pela internet, os PS3 se ligam direto um no outro, então o túnel do playit não serve: o roteador deste PC precisa encaminhar TCP 31313 e UDP 3657 para ele (uma vez, na página do roteador). Os jogadores não precisam abrir nada. O endereço, então, é o IP público deste PC com :31313.
-This PC's RPCN, without e-mail or sign-up: each PS3 creates its own account when it joins. In the same house, everyone puts this PC's 192.168... with port 31313. Over the internet, the PS3s connect directly to each other, so the playit tunnel doesn't work: this PC's router needs to forward TCP 31313 and UDP 3657 to it (once, on the router's page). The players don't need to open anything. The address, then, is this PC's public IP with :31313.
-RPCN этого ПК, без почты и регистрации: каждая PS3 создаёт свой аккаунт при входе. В одном доме все указывают 192.168... этого ПК с портом 31313. Через интернет PS3 подключаются напрямую, поэтому туннель playit не подходит: роутер этого ПК должен пробросить на него TCP 31313 и UDP 3657 (один раз, на странице роутера). Игрокам ничего открывать не нужно. Адрес тогда — внешний IP этого ПК с :31313.
-El RPCN de este PC, sin correo y sin registro: cada PS3 crea su propia cuenta al entrar. En la misma casa, todos ponen la 192.168... de este PC con el puerto 31313. Por internet, las PS3 se conectan directamente entre sí, así que el túnel de playit no sirve: el router de este PC tiene que redirigir TCP 31313 y UDP 3657 hacia él (una vez, en la página del router). Los jugadores no tienen que abrir nada. La dirección, entonces, es la IP pública de este PC con :31313.
+O RPCN deste PC, sem e-mail e sem cadastro: cada PS3 cria a própria conta ao entrar. Na mesma casa, todos põem o 192.168... deste PC com a porta 31313. Pela internet, os PS3 se ligam direto um no outro, então o roteador deste PC precisa encaminhar TCP 31313 e UDP 3657 para ele (uma vez, na página do roteador). Os jogadores não precisam abrir nada. O endereço, então, é o IP público deste PC com :31313.
+This PC's RPCN, without e-mail or sign-up: each PS3 creates its own account when it joins. In the same house, everyone puts this PC's 192.168... with port 31313. Over the internet, the PS3s connect directly to each other, so this PC's router needs to forward TCP 31313 and UDP 3657 to it (once, on the router's page). The players don't need to open anything. The address, then, is this PC's public IP with :31313.
+RPCN этого ПК, без почты и регистрации: каждая PS3 создаёт свой аккаунт при входе. В одном доме все указывают 192.168... этого ПК с портом 31313. Через интернет PS3 подключаются напрямую, поэтому роутер этого ПК должен пробросить на него TCP 31313 и UDP 3657 (один раз, на странице роутера). Игрокам ничего открывать не нужно. Адрес тогда — внешний IP этого ПК с :31313.
+El RPCN de este PC, sin correo y sin registro: cada PS3 crea su propia cuenta al entrar. En la misma casa, todos ponen la 192.168... de este PC con el puerto 31313. Por internet, las PS3 se conectan directamente entre sí, así que el router de este PC tiene que redirigir TCP 31313 y UDP 3657 hacia él (una vez, en la página del router). Los jugadores no tienen que abrir nada. La dirección, entonces, es la IP pública de este PC con :31313.
 
-Uma sala serve para todos os jogos de 3DS. Precisa de um túnel UDP do playit para 127.0.0.1 nesta porta; o endereço do túnel é o que todos (você também, ou 127.0.0.1:porta) põem em \"Endereço da sala\".
-One room works for every 3DS game. It needs a playit UDP tunnel to 127.0.0.1 on this port; the tunnel's address is what everyone (you too, or 127.0.0.1:port) puts in \"Room address\".
-Одна комната подходит для всех игр 3DS. Нужен UDP-туннель playit на 127.0.0.1 на этом порту; адрес туннеля все (и вы тоже, или 127.0.0.1:порт) указывают в поле «Адрес комнаты».
-Una sala sirve para todos los juegos de 3DS. Necesita un túnel UDP de playit a 127.0.0.1 en este puerto; la dirección del túnel es la que todos (tú también, o 127.0.0.1:puerto) ponen en \"Dirección de la sala\".
+Uma sala serve para todos os jogos de 3DS. Esta atende quem está na mesma casa; com amigos de fora, todos usam o servidor das salas do grupo.
+One room works for every 3DS game. This one serves people in the same house; with friends outside, everyone uses the group's rooms server.
+Одна комната подходит для всех игр 3DS. Эта — для тех, кто в том же доме; с друзьями извне все используют сервер комнат группы.
+Una sala sirve para todos los juegos de 3DS. Esta atiende a quienes están en la misma casa; con amigos de fuera, todos usan el servidor de las salas del grupo.
 
 Rede de casa (LAN)
 Home network (LAN)
@@ -1621,10 +1616,10 @@ This PC's rooms (server, always on)
 Комнаты этого ПК (сервер, всегда включены)
 Salas de este PC (servidor, siempre activas)
 
-A sala fica aberta sozinha, sem jogo aberto. Todos, inclusive você, usam \"Entrar em uma sala\"; qualquer um cria o grupo no jogo. Cada sala precisa de um túnel UDP do playit para 127.0.0.1 na porta dela.
-The room stays open by itself, with no game open. Everyone, you included, uses \"Join a room\"; anyone creates the group in the game. Each room needs a playit UDP tunnel to 127.0.0.1 on its port.
-Комната остаётся открытой сама, без запущенной игры. Все, включая вас, используют «Войти в комнату»; группу в игре может создать любой. Каждой комнате нужен UDP-туннель playit на 127.0.0.1 на её порту.
-La sala queda abierta sola, sin ningún juego abierto. Todos, tú incluido, usan \"Entrar en una sala\"; cualquiera crea el grupo en el juego. Cada sala necesita un túnel UDP de playit a 127.0.0.1 en su puerto.
+A sala fica aberta sozinha, sem jogo aberto. Todos, inclusive você, usam \"Entrar em uma sala\"; qualquer um cria o grupo no jogo. Com amigos de fora, todos usam o servidor das salas do grupo.
+The room stays open by itself, with no game open. Everyone, you included, uses \"Join a room\"; anyone creates the group in the game. With friends outside, everyone uses the group's rooms server.
+Комната остаётся открытой сама, без запущенной игры. Все, включая вас, используют «Войти в комнату»; группу в игре может создать любой. С друзьями извне все используют сервер комнат группы.
+La sala queda abierta sola, sin ningún juego abierto. Todos, tú incluido, usan \"Entrar en una sala\"; cualquiera crea el grupo en el juego. Con amigos de fuera, todos usan el servidor de las salas del grupo.
 
 Nome
 Name
@@ -2396,10 +2391,10 @@ The room
 Комната 
 La sala 
 
- não respondeu: o online não vai funcionar agora (servidor desligado, túnel do playit fora ou endereço errado).\n\nJogar mesmo assim?
- didn't answer: online won't work right now (server off, playit tunnel down or wrong address).\n\nPlay anyway?
- не ответила: онлайн сейчас работать не будет (сервер выключен, туннель playit не работает или неверный адрес).\n\nВсё равно играть?
- no respondió: el online no va a funcionar ahora (servidor apagado, túnel de playit caído o dirección equivocada).\n\n¿Jugar de todos modos?
+ não respondeu: o online não vai funcionar agora (servidor desligado ou endereço errado).\n\nJogar mesmo assim?
+ didn't answer: online won't work right now (server off or wrong address).\n\nPlay anyway?
+ не ответила: онлайн сейчас работать не будет (сервер выключен или неверный адрес).\n\nВсё равно играть?
+ no respondió: el online no va a funcionar ahora (servidor apagado o dirección equivocada).\n\n¿Jugar de todos modos?
 
 falta arquivo do console
 console file missing
@@ -6185,16 +6180,6 @@ Tente de novo. Se repetir, gere o relatório de erro.
 Try again. If it repeats, make the error report.
 Попробуйте снова. Если повторится, создайте отчёт об ошибке.
 Reintenta. Si se repite, genera el informe de error.
-
-O servidor das salas não respondeu. Dá para jogar pela sala reserva (o PC do dono), mas só com quem também entrar por ela. Avise seus amigos.\n\nJogar pela reserva?
-The rooms server didn't answer. You can play through the backup room (the owner's PC), but only with those who also join through it. Tell your friends.\n\nPlay through the backup?
-Сервер комнат не ответил. Можно играть через резервную комнату (ПК владельца), но только с теми, кто тоже зайдёт через неё. Предупредите друзей.\n\nИграть через резервную?
-El servidor de las salas no respondió. Puedes jugar por la sala de reserva (el PC del dueño), pero solo con quien también entre por ella. Avisa a tus amigos.\n\n¿Jugar por la reserva?
-
-Nem o servidor das salas nem a sala reserva responderam: o online não vai funcionar agora.\n\nJogar mesmo assim?
-Neither the rooms server nor the backup room answered: online play won't work right now.\n\nPlay anyway?
-Ни сервер комнат, ни резервная комната не ответили: онлайн сейчас не заработает.\n\nВсё равно играть?
-Ni el servidor de las salas ni la sala de reserva respondieron: el online no funcionará ahora.\n\n¿Jugar de todos modos?
 
 Enviar ao Ranga
 Send to Ranga

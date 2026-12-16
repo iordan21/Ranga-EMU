@@ -359,7 +359,7 @@ RoomServers ReadRoomServers(const std::string& text) {
         const std::string key = line.substr(0, tab), value = line.substr(tab + 1);
         if (key == "servidor") servers.host = PlainAddress(value, false);
         if (key == "grupo" && GroupCode(value)) servers.group = value;
-        for (int i = 0; i < 5; ++i) if (key == kKinds[i].key) servers.reserve[i] = PlainAddress(value, true);
+        for (int i = 0; i < 5; ++i) if (key == kKinds[i].key) servers.old[i] = PlainAddress(value, true);
     }
     return servers;
 }
@@ -371,7 +371,7 @@ bool GroupCode(const std::string& text) {
 
 std::string WriteRoomServers(const RoomServers& servers) {
     std::string text = "servidor\t" + servers.host + "\n";
-    for (int i = 0; i < 5; ++i) if (!servers.reserve[i].empty()) text += std::string(kKinds[i].key) + "\t" + servers.reserve[i] + "\n";
+    for (int i = 0; i < 5; ++i) if (!servers.old[i].empty()) text += std::string(kKinds[i].key) + "\t" + servers.old[i] + "\n";
     if (!servers.group.empty()) text += "grupo\t" + servers.group + "\n";
     return text;
 }
@@ -393,7 +393,7 @@ void SaveRoomServers(const std::wstring& root, const RoomServers& servers) {
         WritePrivateProfileStringW(L"Salas", key, value.empty() ? nullptr : Wide(value).c_str(), ini.c_str());
     };
     put(L"servidor", servers.host);
-    for (int i = 0; i < 5; ++i) put(Wide(kKinds[i].key).c_str(), servers.reserve[i]);
+    for (int i = 0; i < 5; ++i) put(Wide(kKinds[i].key).c_str(), servers.old[i]);
     // The code only arrives, never leaves: a central list without one keeps the code this PC has.
     if (!servers.group.empty()) WritePrivateProfileStringW(L"Ranga", L"grupo", Wide(servers.group).c_str(), ini.c_str());
 }
@@ -402,15 +402,13 @@ std::string RoomServerAddress(const RoomServers& servers, RoomKind kind) {
     return servers.host.empty() ? "" : servers.host + ":" + std::to_string(kKinds[static_cast<int>(kind)].port);
 }
 
-std::vector<std::string> RoomWays(const RoomServers& servers, RoomKind kind, const std::string& address) {
-    const std::string own = RoomServerAddress(servers, kind), &reserve = servers.reserve[static_cast<int>(kind)];
-    const auto full = [&](const std::string& text) {
-        return Lower(Wide(text.find(':') == std::string::npos ? text + ":" + std::to_string(kKinds[static_cast<int>(kind)].port) : text));
-    };
-    if (own.empty() || address.empty() || (full(address) != full(own) && (reserve.empty() || full(address) != full(reserve)))) return {address};
-    std::vector<std::string> ways{own};
-    if (!reserve.empty()) ways.push_back(reserve);
-    return ways;
+std::string RoomAddress(const RoomServers& servers, RoomKind kind, const std::string& address) {
+    const std::string own = RoomServerAddress(servers, kind), port = ":" + std::to_string(kKinds[static_cast<int>(kind)].port);
+    if (own.empty() || address.empty()) return address;
+    const auto full = [&](const std::string& text) { return Lower(Wide(text.find(':') == std::string::npos ? text + port : text)); };
+    for (const std::string& same : {own, servers.old[static_cast<int>(kind)], "127.0.0.1" + port, "localhost" + port})
+        if (!same.empty() && full(address) == full(same)) return own;
+    return address;
 }
 
 std::vector<std::wstring> LanAddresses() {
@@ -468,7 +466,7 @@ std::wstring StartExtra(const std::wstring& root, Extra extra) {
         if (!Exists(folder + L"\\cert.pem") || !Exists(folder + L"\\key.pem")) RunHidden(command + L" --cert-gen", folder, log);
     }
     if (extra == Extra::Classics) {
-        // Open to the home network too when asked (lan=1); otherwise only this PC and its playit tunnel reach it.
+        // Open to the home network too when asked (lan=1); otherwise only this PC reaches it.
         if (ExtraLan(root, extra)) command += L" --lan";
         // The Xbox's System Link hub rides along, on its own UDP port.
         command += L" --hub-xbox " + std::to_wstring(XboxHubPort(root));

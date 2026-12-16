@@ -598,13 +598,12 @@ void Runner::RunExternal(const std::wstring& root, const Game& game, const Optio
     if (noGame) {
         if (const size_t at = command.find(L"--rom \"\""); at != std::wstring::npos) command.replace(at, 8, L"--no-game");
     }
-    // The PC that hosts the Switch room joins it right here, not through the tunnel: through playit its own game's
-    // packets went out to playit's server and back, which adds delay and one more thing that can drop (20/11/2026 the
-    // tunnel didn't answer in time and Mario Kart lost the friend). Only for this run; the game keeps its address.
+    // The room that was tested goes in for this run (the group's server: Client::Play). A game set to another address
+    // on a PC that keeps a Switch room open joins that room right here.
     if (engine.native && !options.room.empty()) command += L" --option \"" + Wide(options.room) + L"\"";
     else if (engine.native && game.system == L"SWITCH" && ReadCoreOption(game, "eden_sala") == "entrar") {
         std::string address = ReadCoreOption(game, "eden_sala_endereco");
-        // The Porta field holds the room's own port (24872); the one in a tunnel address is playit's, which no room has.
+        // The Porta field holds the room's own port (24872); the one in a tunnel's address is the tunnel's, which no room has.
         const int port = std::atoi(ReadCoreOption(game, "eden_sala_porta").c_str());
         if (const size_t colon = address.rfind(':'); colon != std::string::npos) address.resize(colon);
         if (!address.empty() && address != "127.0.0.1" && address != "localhost" && RoomServerEnabled(root)) {

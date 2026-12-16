@@ -7,7 +7,7 @@
 namespace Ranga {
 
 // The Switch's online rooms this PC keeps open for everyone: each one is Eden's room server (tools\eden-room.exe),
-// running on its own, without any game open, on a port a tunnel (playit) can point at. Everyone, the owner of the PC
+// running on its own, without any game open, on a port the friends in the same house reach. Everyone, the owner of the PC
 // included, joins it with "Entrar em uma sala"; anyone in it creates the game's own group. Kept in salas.ini beside
 // this program; each room's ban list and log in salas\.
 struct Room {
@@ -64,12 +64,12 @@ int XboxHubPort(const std::wstring& root);
 // server (tcp) a connection. Blocks: run it off the drawing thread.
 int ProbeRoom(const std::string& address, int defaultPort, bool tcp);
 // The group's own server of rooms (launcher/net/servidor), the same for everyone: its host, told by the central to who
-// has an account, and the hosting PC's playit addresses it stands in for. Kept in engines.ini [Salas]; empty host: none,
+// has an account, and the addresses it took the place of (the hosting PC's old tunnels). Kept in engines.ini [Salas]; empty host: none,
 // and every game goes to the address it has.
 enum class RoomKind { Switch, N3ds, Classics, Xbox, Ps3 };
 struct RoomServers {
     std::string host;
-    std::string reserve[5]; // by RoomKind, "host:port"; empty when there is none
+    std::string old[5]; // by RoomKind, "host:port": where the rooms used to be; empty when there is none
     // The group's code (engines.ini [Ranga] grupo): comes to every account with the addresses, so a friend's Ranga
     // can bring it to the tables (net/RangaNet.hpp kDenied). Letters, digits, - and _, 8 to 64 of them.
     std::string group;
@@ -84,9 +84,10 @@ bool GroupCode(const std::string& text);
 std::string WriteRoomServers(const RoomServers& servers);
 // "host:port" of the group's server for that kind of room; empty without one.
 std::string RoomServerAddress(const RoomServers& servers, RoomKind kind);
-// Where a game set to address goes, in order: the group's server and then its reserve when the address is one of those
-// two, otherwise (a room of someone else's) only the address itself.
-std::vector<std::string> RoomWays(const RoomServers& servers, RoomKind kind, const std::string& address);
+// Where a game set to address goes: the group's server when the address is that server, the one it took the place of or
+// this PC's own room (127.0.0.1, on that room's port), which nobody outside reaches; otherwise (a room of someone
+// else's) the address itself. Without a group's server, always the address itself.
+std::string RoomAddress(const RoomServers& servers, RoomKind kind, const std::string& address);
 // On the hosting PC: copies each Switch game's portable shader cache (Eden's vulkan.bin) to salas\shaders\<id>.bin,
 // which the classics' server hands out (GET /ranga/shaders/<id>.bin).
 void ShareShaderCaches(const std::wstring& root);
