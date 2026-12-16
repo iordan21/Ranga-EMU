@@ -1,6 +1,7 @@
 #include "Update.hpp"
 #include "Common.hpp"
 #include "Enderecos.hpp"
+#include "Addon.hpp"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -236,14 +237,15 @@ std::string LoadSigningKey(const std::wstring& root, std::wstring& error) {
     return "";
 }
 
-// What goes in an update: the programs and every core. Nothing from bios, saves, jogos or the rest.
+// What goes in an update: the programs and every core, but an add-on's (Addon.hpp). Nothing from bios, saves, jogos
+// or the rest.
 std::vector<std::wstring> PublishedFiles(const std::wstring& root) {
     std::vector<std::wstring> files = {L"RangaEmu.exe", L"ranga_retro.exe"};
     WIN32_FIND_DATAW found;
     HANDLE search = FindFirstFileW((root + L"\\cores\\*_libretro.dll").c_str(), &found);
     if (search != INVALID_HANDLE_VALUE) {
         do {
-            if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) files.push_back(std::wstring(L"cores\\") + found.cFileName);
+            if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 && !IsAddonCore(found.cFileName)) files.push_back(std::wstring(L"cores\\") + found.cFileName);
         } while (FindNextFileW(search, &found));
         FindClose(search);
     }
@@ -602,8 +604,8 @@ namespace {
 // What a friend's package leaves out, relative to Ranga's folder in lower case: whole folders, and single files.
 const std::vector<std::wstring> kPackageSkipFolders = {
     L"pacote-amigo-temp", L"jogos", L"bios", L"backups", L"saves", L"perfil", L"covers", L"salas", L"tools", L"addons", L"reshade-shaders", L"logs",
-    L"atualizacao-baixada", L"versao-anterior", L"versao-anterior.antiga", L"emuladores\\_downloads", L"emuladores\\eden\\user\\keys", L"emuladores\\eden\\user\\nand",
-    L"emuladores\\eden\\user\\shader", L"emuladores\\eden\\user\\sdmc", L"emuladores\\rpcs3\\dev_flash", L"emuladores\\rpcs3\\dev_hdd0",
+    L"atualizacao-baixada", L"versao-anterior", L"versao-anterior.antiga", L"emuladores\\_downloads", L"emuladores\\eden", L"complementos",
+    L"emuladores\\rpcs3\\dev_flash", L"emuladores\\rpcs3\\dev_hdd0",
     L"emuladores\\cemu\\cemu_2.6\\portable\\mlc01", L"emuladores\\xenia\\content", L"emuladores\\retroarch\\retroarch-win64\\saves",
     L"emuladores\\retroarch\\retroarch-win64\\states", L"emuladores\\retroarch\\retroarch-win64\\system",
     L"emuladores\\pcsx2\\memcards", L"emuladores\\pcsx2\\sstates", L"emuladores\\pcsx2\\bios", L"emuladores\\duckstation\\memcards",
@@ -619,6 +621,7 @@ bool PackageSkips(const std::wstring& rel, bool folder) {
         return std::find(kPackageSkipFolders.begin(), kPackageSkipFolders.end(), low) != kPackageSkipFolders.end();
     }
     if (std::find(kPackageSkipFiles.begin(), kPackageSkipFiles.end(), low) != kPackageSkipFiles.end()) return true;
+    if (IsAddonCore(FileName(low))) return true;
     // Games, disc images, keys and logs, wherever they are; and the DLSS kit of this PC (NVIDIA's, not to hand out).
     for (const wchar_t* end : {L".iso", L".chd", L".cue", L".nsp", L".xci", L".nsz", L".3ds", L".cia", L".wbfs", L".rvz", L".pkg", L".keys",
                                L".log", L".old", L".bak", L".addon64", L".rani"}) {

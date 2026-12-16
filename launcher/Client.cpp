@@ -28,6 +28,7 @@
 #include "Ps2Patches.hpp"
 #include "SwitchMods.hpp"
 #include "ConsoleTest.hpp"
+#include "Addon.hpp"
 
 #include <d3d11.h>
 #include <shellapi.h>
@@ -1844,7 +1845,8 @@ struct Client {
             const std::wstring label = console == L"PS1" ? L"PlayStation" : L"Famicom Disk System";
             line(label + L": " + (placed.empty() ? L"já estava tudo no lugar." : L"colocado " + placed + L"."));
         }
-        if (!prodKeys.empty()) {
+        const bool withSwitch = !AddonMissing(root, L"SWITCH");
+        if (withSwitch && !prodKeys.empty()) {
             const fs::path keys = retro / L"eden" / L"keys" / L"prod.keys";
             line(L"Switch: " + (same(prodKeys, keys) ? std::wstring(L"a prod.keys já estava no lugar.") : InstallSwitch(root, Setup::SwitchKeys, prodKeys)));
         }
@@ -1857,7 +1859,7 @@ struct Client {
                 firmware = where;
             }
         }
-        if (most >= 100) {
+        if (withSwitch && most >= 100) {
             // Over another version the two would mix; changing it is the Instalar firmware button's.
             bool installed = false;
             for (fs::directory_iterator it(retro / L"eden" / L"nand" / L"system" / L"Contents" / L"registered", error), end; !error && it != end && !installed; it.increment(error))
@@ -1885,8 +1887,8 @@ struct Client {
         }
         if (report.empty()) {
             return L"Nada reconhecido em " + std::to_wstring(seen.load()) +
-                   L" arquivos. O Ranga reconhece: BIOS do PS2 (4 MB), do Sega CD, do Saturn, do PS1 (scph5500/5501/5502), arquivos do Xbox, "
-                   L"prod.keys e firmware do Switch, PS3UPDAT.PUP e keys.txt do Wii U.";
+                   L" arquivos. O Ranga reconhece: BIOS do PS2 (4 MB), do Sega CD, do Saturn, do PS1 (scph5500/5501/5502), arquivos do Xbox, " +
+                   std::wstring(withSwitch ? L"prod.keys e firmware do Switch, " : L"") + L"PS3UPDAT.PUP e keys.txt do Wii U.";
         }
         return report;
     }
@@ -2240,6 +2242,7 @@ struct Client {
     void IntegrityTab(float scale) {
         ImGui::Dummy(ImVec2(0, 4 * scale));
         VersionSection(scale);
+        if (!kRangaAlpha) AddonSection(scale);
         ImGui::Dummy(ImVec2(0, 4 * scale));
         ImGui::TextDisabled("Confere o RangaEmu.exe, o ranga_retro.exe e os núcleos (cores) com a lista assinada da última versão: o que faltar ou estiver "
                             "diferente (corrompido) pode ser baixado de novo. Emuladores, BIOS, saves e jogos não fazem parte da atualização e não entram aqui.");
@@ -2419,6 +2422,63 @@ struct Client {
     }
     PreviousVersion previousVersion;
     ULONGLONG previousAt = 0;
+
+    // Emuladores > Arquivos do Ranga: the add-ons (Addon.hpp), installed from a file and taken away again.
+    void AddonSection(float scale) {
+        if (addonsAt == 0 || GetTickCount64() - addonsAt > 2000) {
+            addonsAt = GetTickCount64();
+            installedAddons = InstalledAddons(library.Root());
+        }
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::BeginDisabled(runner.Busy());
+        if (ImGui::Button("Instalar add-on...", ImVec2(0, 38 * scale))) pending = [this] {
+            Browse(L"Escolha o arquivo do add-on", L"", false, {{L"Add-on do Ranga", L"*.rangaaddon"}}, [this](const std::wstring& path) { InstallPickedAddon(path); });
+        };
+        ImGui::EndDisabled();
+        ImGui::TextDisabled("Só entra add-on com a assinatura do Ranga.");
+        for (const ConsoleAddon& addon : installedAddons) {
+            ImGui::PushID(addon.id.c_str());
+            ImGui::AlignTextToFramePadding();
+            ImGui::Text("%s %s", addon.name.c_str(), addon.version.c_str());
+            ImGui::SameLine();
+            ImGui::BeginDisabled(runner.Busy());
+            if (ImGui::Button("Remover")) pending = [this, id = addon.id] {
+                Confirm(L"Remover este add-on? Os jogos, as chaves e os saves ficam; o console some até instalar de novo.", [this, id] {
+                    const std::wstring error = RemoveAddon(library.Root(), id);
+                    AddonsChanged();
+                    Notify(error.empty() ? L"Add-on removido." : error);
+                });
+            };
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        }
+        ImGui::Dummy(ImVec2(0, 8 * scale));
+        ImGui::Separator();
+    }
+    std::vector<ConsoleAddon> installedAddons;
+    ULONGLONG addonsAt = 0;
+
+    void InstallPickedAddon(const std::wstring& path) {
+        if (runner.Busy()) {
+            Notify(L"Feche o jogo antes de instalar o add-on.");
+            return;
+        }
+        SetCursor(LoadCursorW(nullptr, IDC_WAIT));
+        ConsoleAddon addon;
+        const std::wstring error = InstallAddon(library.Root(), path, addon);
+        AddonsChanged();
+        Notify(error.empty() ? Idioma::TrW(L"Add-on instalado:") + L" " + Wide(addon.name + " " + addon.version) : error);
+    }
+
+    // A console came or went: its games, its engine and its place on the home row.
+    void AddonsChanged() {
+        addonsAt = 0;
+        library.ScanGamesFolders();
+        library.Load();
+        RefreshEngines();
+        selected = -1;
+        if (!library.Games().empty()) Select(0);
+    }
 
     void UpdateBar(float scale) {
         const UpdateState state = updateState;
@@ -2972,11 +3032,16 @@ struct Client {
     }
 
     void AddGameFile() {
-        Browse(L"Escolha o arquivo do jogo (ISO, ROM, NSP...)", L"", false, GameFileFilters(), [this](const std::wstring& path) { AddPickedFile(path); });
+        Browse(L"Escolha o arquivo do jogo (ISO, ROM...)", L"", false, GameFileFilters(library.Root()), [this](const std::wstring& path) { AddPickedFile(path); });
     }
 
     void AddPickedFile(const std::wstring& path) {
-        const Detected found = DetectFile(path);
+        if (Extension(path) == L".rangaaddon") {
+            InstallPickedAddon(path);
+            return;
+        }
+        Detected found = DetectFile(path);
+        std::erase_if(found.systems, [this](const std::wstring& id) { return AddonMissing(library.Root(), id); });
         if (found.systems.empty()) {
             const std::wstring text = L"O Ranga não sabe qual console abre arquivos " + (Extension(path).empty() ? std::wstring(L"sem extensão") : Extension(path)) + L":\n\n" + path;
             Notify(text);
@@ -4433,7 +4498,7 @@ struct Client {
         if (ImGui::Button(isFile ? "Trocar arquivo..." : "Trocar pasta...")) {
             const std::wstring start = isFile ? ParentFolder(game.folder) : game.folder;
             Browse(isFile ? L"Escolha o novo arquivo do jogo" : L"Escolha a nova pasta do jogo", start, !isFile,
-                   isFile ? GameFileFilters() : std::vector<std::pair<std::wstring, std::wstring>>{},
+                   isFile ? GameFileFilters(library.Root()) : std::vector<std::pair<std::wstring, std::wstring>>{},
                    [this, titleId = game.titleId, system = game.system](const std::wstring& path) {
                        // PS5 and PS4 games are found again by their title id; other consoles keep their entry and workspace.
                        if (kRangaAlpha && (system == L"PS5" || system == L"PS4")) {
@@ -4833,8 +4898,8 @@ struct Client {
             ImGui::TextDisabled("vazia se a sala não tiver");
             ImGui::SetCursorPosX(labelWidth);
             ImGui::PushTextWrapPos(0);
-            ImGui::TextDisabled("Igual à sala do Switch: todos entram na mesma sala e, no jogo, escolhem o multijogador local (sem fio). "
-                                "Cada um precisa de um nome diferente. É a sala do 3DS, com endereço próprio (não serve o do Switch).");
+            ImGui::TextDisabled("Todos entram na mesma sala e, no jogo, escolhem o multijogador local (sem fio). "
+                                "Cada um precisa de um nome diferente. É a sala do 3DS, com endereço próprio.");
             ImGui::PopTextWrapPos();
         }
         ImGui::EndDisabled();
@@ -8445,7 +8510,7 @@ struct Client {
         char heading[96];
         std::snprintf(heading, sizeof(heading), "Do Ranga   (%d de %d)", lit, static_cast<int>(profile.achievements.size()));
         SectionTitle(heading, scale);
-        ImGui::TextDisabled("Valem em todos os consoles, Switch e 3DS também: vêm do tempo de jogo, dos consoles, do online e da biblioteca.");
+        ImGui::TextDisabled("Valem em todos os consoles: vêm do tempo de jogo, dos consoles, do online e da biblioteca.");
         ImGui::Dummy(ImVec2(0, 4 * scale));
         const float side = 48 * scale, width = ImGui::GetContentRegionAvail().x;
         for (const auto& achievement : profile.achievements) {
@@ -10962,7 +11027,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
     // Ranga does not lock.
     const bool publishing = commandLine != nullptr && (wcsstr(commandLine, L"--publicar") != nullptr || wcsstr(commandLine, L"--assinar-catalogo") != nullptr ||
                                                        wcsstr(commandLine, L"--cifrar-chave") != nullptr || wcsstr(commandLine, L"--testar-consoles") != nullptr ||
-                                                       wcsstr(commandLine, L"--procurar-bios ") != nullptr);
+                                                       wcsstr(commandLine, L"--procurar-bios ") != nullptr || wcsstr(commandLine, L"--montar-addon ") != nullptr ||
+                                                       wcsstr(commandLine, L"--instalar-addon ") != nullptr);
     if (single != nullptr && GetLastError() == ERROR_ALREADY_EXISTS && _wgetenv(L"RANGA_CLIENT_TEST_INPUT") == nullptr && !publishing) {
         if (HWND existing = FindWindowW(kWindowClass, nullptr)) {
             ShowWindow(existing, SW_RESTORE);
@@ -10991,6 +11057,29 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR commandLine, int) {
             std::fclose(log);
         }
         return error.empty() ? 0 : 1;
+    }
+    // RangaEmu.exe --montar-addon <versao> <pasta>: the Switch's add-on file, signed (Addon.hpp); only on the owner's PC.
+    // RangaEmu.exe --instalar-addon <arquivo>: the Instalar add-on button without the window, for tests. Both answer in
+    // salas\\addon.log.
+    if (commandLine != nullptr) {
+        const wchar_t* build = wcsstr(commandLine, L"--montar-addon ");
+        const wchar_t* install = wcsstr(commandLine, L"--instalar-addon ");
+        if (build != nullptr || install != nullptr) {
+            std::wstring rest = build != nullptr ? build + 15 : install + 17, version, result;
+            if (build != nullptr) {
+                version = rest.substr(0, rest.find(L' '));
+                rest.erase(0, std::min(rest.size(), version.size() + 1));
+            }
+            while (!rest.empty() && (rest.front() == L' ' || rest.front() == L'"')) rest.erase(0, 1);
+            while (!rest.empty() && (rest.back() == L' ' || rest.back() == L'"')) rest.pop_back();
+            std::wstring made;
+            ConsoleAddon addon;
+            const std::wstring error = build != nullptr ? BuildSwitchAddon(root, Utf8(version), rest, made) : InstallAddon(root, rest, addon);
+            result = !error.empty() ? L"NÃO deu: " + error : build != nullptr ? L"feito: " + made : L"instalado: " + Wide(addon.name + " " + addon.version);
+            MakeFolders(root + L"\\salas");
+            WriteTextLine(root + L"\\salas\\addon.log", result);
+            return error.empty() ? 0 : 1;
+        }
     }
     // RangaEmu.exe --servidor-salas <host|nenhum>: tells the central which server has the group's rooms, with this PC's
     // own playit addresses (the last typed ones) as the reserve. Only the owner's PC has the key.

@@ -1,6 +1,7 @@
 #include "Library.hpp"
 #include "Systems.hpp"
 #include "AlphaExtra.hpp"
+#include "Addon.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -48,15 +49,14 @@ void PrepareFolders(const std::wstring& root) {
     note(root + L"\\jogos\\LEIA-ME.txt",
          "Pasta de jogos do Ranga Emu\r\n"
          "\r\n"
-         "Cada console tem a sua pasta aqui dentro (PlayStation 2, Nintendo Switch, ...). Coloque cada jogo na pasta do\r\n"
+         "Cada console tem a sua pasta aqui dentro (PlayStation 2, Nintendo 3DS, ...). Coloque cada jogo na pasta do\r\n"
          "console dele e abra o Ranga: ele acha o jogo sozinho e põe a capa.\r\n"
          "\r\n"
          "- PS3: a ISO ou a pasta do jogo (com PS3_GAME ou USRDIR dentro).\r\n"
-         "- Switch: o jogo (.nsp ou .xci); atualizações e DLC podem ficar na mesma pasta.\r\n"
          "- Jogo em outro lugar do PC: use o botão \"Adicionar jogo\" no Ranga.\r\n"
          "\r\n"
          "BIOS, chaves e firmware não vão aqui: veja bios\\LEIA-ME.txt.\r\n");
-    for (const wchar_t* folder : {L"\\bios\\retroarch\\pcsx2\\bios", L"\\bios\\retroarch\\xemu", L"\\bios\\retroarch\\eden\\keys", L"\\bios\\retroarch\\Cemu"})
+    for (const wchar_t* folder : {L"\\bios\\retroarch\\pcsx2\\bios", L"\\bios\\retroarch\\xemu", L"\\bios\\retroarch\\Cemu"})
         MakeFolders(root + folder);
     note(root + L"\\bios\\LEIA-ME.txt",
          "Pasta das BIOS, chaves e firmwares do Ranga Emu\r\n"
@@ -67,9 +67,6 @@ void PrepareFolders(const std::wstring& root) {
          "PS2 ............ nada: o Ranga traz a BIOS dele (ranga-bios-ps2.bin, feita do zero) e usa ela sozinho\r\n"
          "PS3 ............ não vai aqui: na tela do PS3, botão \"Instalar firmware do PS3...\" com o PS3UPDAT.PUP\r\n"
          "                 (grátis no site da Sony, atualização do sistema do PS3); recomendada: 4.92\r\n"
-         "Switch ......... não vai aqui à mão: na tela do Switch, botões \"Escolher prod.keys...\" e\r\n"
-         "                 \"Instalar firmware do Switch...\" (o Ranga põe em bios\\retroarch\\eden\\);\r\n"
-         "                 as chaves e o firmware tirados juntos, da mesma versão\r\n"
          "Xbox ........... mcpx_1.0.bin, Complex_4627v1.03.bin e xbox_hdd.qcow2 em bios\\retroarch\\xemu\\\r\n"
          "                 (a MCPX 1.0, não a 1.1; o xemu não roda jogos com a BIOS original sem modificação)\r\n"
          "Wii U .......... só para jogos WUD/WUX: a keys.txt do seu Wii U em bios\\retroarch\\Cemu\\\r\n"
@@ -201,6 +198,8 @@ void Library::Load() {
         const std::wstring system = ReadIni(IniPath(), name, L"system", titleId.rfind(L"CUSA", 0) == 0 ? L"PS4" : L"PS5");
         // Those two are Ranga Alpha's: here their entries stay in library.ini as they are, unread.
         if (!kRangaAlpha && (system == L"PS5" || system == L"PS4")) continue;
+        // The same for the console of an add-on that is not here: its games come back with it.
+        if (AddonMissing(root, system)) continue;
         // A game whose folder is gone stays listed under its stored name, so it can be pointed at its new place. Other
         // consoles keep what was read when they were added.
         if (!kRangaAlpha || (system != L"PS5" && system != L"PS4")) {
@@ -325,7 +324,8 @@ void Library::AddRomFolder(const std::wstring& folder, int& added, int& ambiguou
         if ((extension == L".bin" || extension == L".img") &&
             std::find(sheets.begin(), sheets.end(), Lower(file.substr(0, file.find_last_of(L'.')))) != sheets.end())
             continue;
-        const Detected found = DetectFile(file);
+        Detected found = DetectFile(file);
+        std::erase_if(found.systems, [this](const std::wstring& id) { return AddonMissing(root, id); });
         if (found.systems.empty()) {
             ++unknown;
             continue;

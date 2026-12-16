@@ -621,10 +621,10 @@ Choose the game folder (PS3, Xbox 360 or Wii U)
 Выберите папку игры (PS3, Xbox 360 или Wii U)
 Elige la carpeta del juego (PS3, Xbox 360 o Wii U)
 
-Escolha o arquivo do jogo (ISO, ROM, NSP...)
-Choose the game file (ISO, ROM, NSP...)
-Выберите файл игры (ISO, ROM, NSP...)
-Elige el archivo del juego (ISO, ROM, NSP...)
+Escolha o arquivo do jogo (ISO, ROM...)
+Choose the game file (ISO, ROM...)
+Выберите файл игры (ISO, ROM...)
+Elige el archivo del juego (ISO, ROM...)
 
 O Ranga não sabe qual console abre arquivos 
 Ranga doesn't know which console opens files 
@@ -1356,10 +1356,10 @@ on: the game joins the room when it opens
 включена: игра заходит в комнату при запуске
 activada: el juego entra en la sala al abrirse
 
-Igual à sala do Switch: todos entram na mesma sala e, no jogo, escolhem o multijogador local (sem fio). Cada um precisa de um nome diferente. É a sala do 3DS, com endereço próprio (não serve o do Switch).
-Like the Switch room: everyone joins the same room and, in the game, chooses local (wireless) multiplayer. Each one needs a different name. It's the 3DS room, with its own address (the Switch one doesn't work).
-Как комната Switch: все заходят в одну комнату и в игре выбирают локальный (беспроводной) мультиплеер. У каждого должно быть своё имя. Это комната 3DS со своим адресом (адрес Switch не подойдёт).
-Igual que la sala de Switch: todos entran en la misma sala y, en el juego, eligen el multijugador local (inalámbrico). Cada uno necesita un nombre distinto. Es la sala de 3DS, con dirección propia (no sirve la de Switch).
+Todos entram na mesma sala e, no jogo, escolhem o multijogador local (sem fio). Cada um precisa de um nome diferente. É a sala do 3DS, com endereço próprio.
+Everyone joins the same room and, in the game, chooses local (wireless) multiplayer. Each one needs a different name. It's the 3DS room, with its own address.
+Все заходят в одну комнату и в игре выбирают локальный (беспроводной) мультиплеер. У каждого должно быть своё имя. Это комната 3DS со своим адресом.
+Todos entran en la misma sala y, en el juego, eligen el multijugador local (inalámbrico). Cada uno necesita un nombre distinto. Es la sala de 3DS, con dirección propia.
 
 ligado: o Xbox entra na rede do hub quando o jogo abrir
 on: the Xbox joins the hub's network when the game opens
@@ -2711,10 +2711,10 @@ Ranga's   (%d of %d)
 Ranga   (%d из %d)
 De Ranga   (%d de %d)
 
-Valem em todos os consoles, Switch e 3DS também: vêm do tempo de jogo, dos consoles, do online e da biblioteca.
-They count on every console, Switch and 3DS too: they come from play time, the consoles, online play and the library.
-Засчитываются на всех консолях, включая Switch и 3DS: за время игры, консоли, онлайн и библиотеку.
-Valen en todas las consolas, Switch y 3DS también: vienen del tiempo de juego, las consolas, el online y la biblioteca.
+Valem em todos os consoles: vêm do tempo de jogo, dos consoles, do online e da biblioteca.
+They count on every console: they come from play time, the consoles, online play and the library.
+Засчитываются на всех консолях: за время игры, консоли, онлайн и библиотеку.
+Valen en todas las consolas: vienen del tiempo de juego, las consolas, el online y la biblioteca.
 
 Desbloqueada em %s
 Unlocked on %s
@@ -7085,3 +7085,73 @@ Escolha a pasta onde estão a BIOS, o firmware ou as chaves
 Choose the folder with the BIOS, firmware or keys
 Выберите папку с BIOS, прошивкой или ключами
 Elige la carpeta donde están la BIOS, el firmware o las claves
+
+Instalar add-on...
+Install add-on...
+Установить дополнение...
+Instalar complemento...
+
+Escolha o arquivo do add-on
+Choose the add-on file
+Выберите файл дополнения
+Elige el archivo del complemento
+
+Add-on do Ranga
+Ranga add-on
+Дополнение Ranga
+Complemento de Ranga
+
+Só entra add-on com a assinatura do Ranga.
+Only add-ons signed by Ranga are accepted.
+Принимаются только дополнения с подписью Ranga.
+Solo se aceptan complementos con la firma de Ranga.
+
+Remover este add-on? Os jogos, as chaves e os saves ficam; o console some até instalar de novo.
+Remove this add-on? Games, keys and saves stay; the console disappears until you install it again.
+Удалить это дополнение? Игры, ключи и сохранения останутся; консоль исчезнет, пока вы не установите его снова.
+¿Quitar este complemento? Los juegos, las claves y las partidas se quedan; la consola desaparece hasta que lo instales de nuevo.
+
+Add-on removido.
+Add-on removed.
+Дополнение удалено.
+Complemento quitado.
+
+Add-on instalado:
+Add-on installed:
+Дополнение установлено:
+Complemento instalado:
+
+Feche o jogo antes de instalar o add-on.
+Close the game before installing the add-on.
+Закройте игру перед установкой дополнения.
+Cierra el juego antes de instalar el complemento.
+
+Não deu para abrir o arquivo do add-on.
+Couldn't open the add-on file.
+Не удалось открыть файл дополнения.
+No se pudo abrir el archivo del complemento.
+
+Este arquivo não é um add-on do Ranga.
+This file is not a Ranga add-on.
+Этот файл не является дополнением Ranga.
+Este archivo no es un complemento de Ranga.
+
+O arquivo do add-on está incompleto: peça de novo.
+The add-on file is incomplete: ask for it again.
+Файл дополнения неполный: попросите его ещё раз.
+El archivo del complemento está incompleto: pídelo de nuevo.
+
+O add-on não tem a assinatura do Ranga: nada foi instalado.
+The add-on isn't signed by Ranga: nothing was installed.
+У дополнения нет подписи Ranga: ничего не установлено.
+El complemento no tiene la firma de Ranga: no se instaló nada.
+
+O arquivo do add-on está estragado: peça de novo. Nada foi instalado.
+The add-on file is damaged: ask for it again. Nothing was installed.
+Файл дополнения повреждён: попросите его ещё раз. Ничего не установлено.
+El archivo del complemento está dañado: pídelo de nuevo. No se instaló nada.
+
+O add-on está em uso: feche o jogo e tente de novo.
+The add-on is in use: close the game and try again.
+Дополнение используется: закройте игру и попробуйте снова.
+El complemento está en uso: cierra el juego e inténtalo de nuevo.

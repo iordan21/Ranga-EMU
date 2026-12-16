@@ -1,5 +1,6 @@
 #include "Systems.hpp"
 #include "AlphaExtra.hpp"
+#include "Addon.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -677,7 +678,7 @@ void RepairLinks(const std::wstring& root) {
 
 bool IsAlphaSystem(const std::wstring& id) { return AlphaExtra::IsSystem(id); }
 
-bool SystemShown(const std::wstring&, const std::wstring& id) { return kRangaAlpha == IsAlphaSystem(id); }
+bool SystemShown(const std::wstring& root, const std::wstring& id) { return kRangaAlpha == IsAlphaSystem(id) && !AddonMissing(root, id); }
 
 std::wstring Quality(const std::wstring& root) {
     const std::wstring level = ReadIni(EnginesIni(root), L"Ranga", L"qualidade", L"bom");
@@ -1189,10 +1190,11 @@ std::wstring GameRom(const std::wstring& system, const std::wstring& path) {
     return L"";
 }
 
-std::vector<std::pair<std::wstring, std::wstring>> GameFileFilters() {
+std::vector<std::pair<std::wstring, std::wstring>> GameFileFilters(const std::wstring& root) {
     std::vector<std::pair<std::wstring, std::wstring>> filters;
     std::wstring all;
     for (const auto& system : Systems()) {
+        if (AddonMissing(root, system.id)) continue;
         std::wstring patterns;
         for (const auto& extension : system.extensions) {
             patterns += (patterns.empty() ? L"*" : L";*") + extension;

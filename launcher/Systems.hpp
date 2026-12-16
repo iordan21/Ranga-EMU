@@ -137,7 +137,7 @@ Detected DetectFolder(const std::wstring& folder);
 // when it is not there.
 std::wstring GameRom(const std::wstring& system, const std::wstring& path);
 // Filters for the file picker: every extension any console takes, then one entry per console.
-std::vector<std::pair<std::wstring, std::wstring>> GameFileFilters();
+std::vector<std::pair<std::wstring, std::wstring>> GameFileFilters(const std::wstring& root);
 // Takes the icon and background out of a PSP disc image into folder, as ICON0.PNG and PIC1.PNG.
 void ExtractArt(const std::wstring& system, const std::wstring& path, const std::wstring& folder);
 // What a Switch file holds, told by the title id in its ticket's name (NSP) or between brackets in the file's own name:
