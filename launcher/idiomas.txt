@@ -7140,3 +7140,28 @@ O add-on está em uso: feche o jogo e tente de novo.
 The add-on is in use: close the game and try again.
 Дополнение используется: закройте игру и попробуйте снова.
 El complemento está en uso: cierra el juego e inténtalo de nuevo.
+
+Só para jogos que aceitam 3 ou 4 jogadores no mesmo console, no PC ou na mesa online (vale a escolha do anfitrião). Vale ao reabrir.
+Only for games that take 3 or 4 players on the same console, on this PC or at the online table (the host's choice counts). Takes effect on reopening.
+Только для игр на 3 или 4 игроков на одной консоли: на этом ПК или за онлайн-столом (действует выбор хоста). Применяется после перезапуска.
+Solo para juegos que aceptan 3 o 4 jugadores en la misma consola, en este PC o en la mesa online (vale lo que elija el anfitrión). Se aplica al volver a abrir.
+
+Só para jogos que aceitam 3 ou 4 jogadores no mesmo console, no PC ou na mesa online (vale a escolha do anfitrião). Se só aparecerem 2 jogadores, tente a outra porta. Vale ao reabrir.
+Only for games that take 3 or 4 players on the same console, on this PC or at the online table (the host's choice counts). If only 2 players show up, try the other port. Takes effect on reopening.
+Только для игр на 3 или 4 игроков на одной консоли: на этом ПК или за онлайн-столом (действует выбор хоста). Если видно только 2 игроков, попробуйте другой порт. Применяется после перезапуска.
+Solo para juegos que aceptan 3 o 4 jugadores en la misma consola, en este PC o en la mesa online (vale lo que elija el anfitrión). Si solo aparecen 2 jugadores, prueba el otro puerto. Se aplica al volver a abrir.
+
+Só para jogos que aceitam 3 ou 4 jogadores no mesmo console, no PC ou na mesa online (vale a escolha do anfitrião). Se só aparecerem 2 jogadores, tente o outro. Vale ao reabrir.
+Only for games that take 3 or 4 players on the same console, on this PC or at the online table (the host's choice counts). If only 2 players show up, try the other one. Takes effect on reopening.
+Только для игр на 3 или 4 игроков на одной консоли: на этом ПК или за онлайн-столом (действует выбор хоста). Если видно только 2 игроков, попробуйте другой. Применяется после перезапуска.
+Solo para juegos que aceptan 3 o 4 jugadores en la misma consola, en este PC o en la mesa online (vale lo que elija el anfitrión). Si solo aparecen 2 jugadores, prueba el otro. Se aplica al volver a abrir.
+
+4-Way Play (jogos da EA)
+4-Way Play (EA games)
+4-Way Play (игры EA)
+4-Way Play (juegos de EA)
+
+Team Player (Sega)
+Team Player (Sega)
+Team Player (Sega)
+Team Player (Sega)

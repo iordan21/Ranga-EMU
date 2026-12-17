@@ -37,6 +37,8 @@ const std::vector<GraphicsOption> kSnes = {
     {"Imagem", "snes9x_hires_blend", "Mistura em alta resolução", {{"auto", "Automático (desligada)"}, {"disabled", "Desligada"}, {"merge", "Misturar"}, {"blur", "Desfocar"}},
      "Alguns jogos (Kirby's Dream Land 3) usam transparência que só aparece misturando."},
     {"Desempenho", "snes9x_reduce_sprite_flicker", "Menos pisca-pisca", kOnOff, "Tira o pisca-pisca com muitos personagens na tela."},
+    {"Controles", "ranga_multitap", "Multitap (até 4 jogadores)", {{"auto", "Automático (desligado)"}, {"ligado", "Ligado"}},
+     "Só para jogos que aceitam 3 ou 4 jogadores no mesmo console, no PC ou na mesa online (vale a escolha do anfitrião). Vale ao reabrir."},
 };
 
 const std::vector<GraphicsOption> kMegaDrive = {
@@ -48,6 +50,14 @@ const std::vector<GraphicsOption> kMegaDrive = {
     {"Imagem", "genesis_plus_gx_overscan", "Bordas", {{"auto", "Automático (sem)"}, {"disabled", "Sem bordas"}, {"full", "Com as bordas da TV"}}, "Mostra a borda que a TV mostrava."},
     {"Imagem", "genesis_plus_gx_lcd_filter", "Rastro de LCD (Game Gear)", kOnOff, "Imita o rastro da tela do Game Gear."},
 };
+
+// The Mega Drive and the Sega CD; the Master System shares the list above, without the multitap.
+const std::vector<GraphicsOption> kMegaDriveTap = [] {
+    std::vector<GraphicsOption> options = kMegaDrive;
+    options.push_back({"Controles", "ranga_multitap", "Multitap (até 4 jogadores)", {{"auto", "Automático (desligado)"}, {"team", "Team Player (Sega)"}, {"4way", "4-Way Play (jogos da EA)"}},
+     "Só para jogos que aceitam 3 ou 4 jogadores no mesmo console, no PC ou na mesa online (vale a escolha do anfitrião). Se só aparecerem 2 jogadores, tente o outro. Vale ao reabrir."});
+    return options;
+}();
 
 const std::vector<GraphicsOption> kPce = {
     kFilter, kScale,
@@ -85,6 +95,8 @@ const std::vector<GraphicsOption> kGb = {
 const std::vector<GraphicsOption> kSaturn = {
     kFilter, kScale,
     {"Imagem", "beetle_saturn_horizontal_blend", "Suavizar na horizontal", kOnOff, "Mistura os pixels lado a lado: imita as transparências que os jogos faziam com pontilhado."},
+    {"Controles", "ranga_multitap", "Multitap (até 4 jogadores)", {{"auto", "Automático (desligado)"}, {"porta 1", "Na porta 1"}, {"porta 2", "Na porta 2"}},
+     "Só para jogos que aceitam 3 ou 4 jogadores no mesmo console, no PC ou na mesa online (vale a escolha do anfitrião). Se só aparecerem 2 jogadores, tente a outra porta. Vale ao reabrir."},
 };
 
 const std::vector<GraphicsOption> kPs1 = {
@@ -103,6 +115,8 @@ const std::vector<GraphicsOption> kPs1 = {
     {"Imagem", "swanstation_Display_AspectRatio", "Proporção", {{"auto", "Automático (4:3)"}, {"4:3", "4:3"}, {"16:9", "16:9"}, {"Auto", "Pelo jogo"}}, "Formato da imagem."},
     {"Desempenho", "swanstation_GPU_Renderer", "Placa de vídeo usa", {{"auto", "Automático (Vulkan)"}, {"Vulkan", "Vulkan"}, {"D3D11", "Direct3D 11"}, {"OpenGL", "OpenGL"}, {"Software", "Processador (lento)"}},
      "Se der tela preta ou travar, tente Direct3D 11. Vale ao reabrir."},
+    {"Controles", "ranga_multitap", "Multitap (até 4 jogadores)", {{"auto", "Automático (desligado)"}, {"porta 1", "Na porta 1"}, {"porta 2", "Na porta 2"}},
+     "Só para jogos que aceitam 3 ou 4 jogadores no mesmo console, no PC ou na mesa online (vale a escolha do anfitrião). Se só aparecerem 2 jogadores, tente a outra porta. Vale ao reabrir."},
 };
 
 const std::vector<GraphicsOption> kN64 = {
@@ -231,7 +245,7 @@ const std::vector<GraphicsOption> kDs = {
 
 const std::vector<GraphicsOption>* ConsoleGraphics(const std::wstring& system) {
     static const std::pair<const wchar_t*, const std::vector<GraphicsOption>*> tables[] = {
-        {L"NES", &kNes}, {L"SNES", &kSnes}, {L"MD", &kMegaDrive}, {L"SMS", &kMegaDrive}, {L"SEGACD", &kMegaDrive}, {L"PCE", &kPce},
+        {L"NES", &kNes}, {L"SNES", &kSnes}, {L"MD", &kMegaDriveTap}, {L"SMS", &kMegaDrive}, {L"SEGACD", &kMegaDriveTap}, {L"PCE", &kPce},
         {L"A2600", &kAtari}, {L"ARCADE", &kArcade}, {L"GBA", &kGba}, {L"GB", &kGb}, {L"SATURN", &kSaturn}, {L"PS1", &kPs1},
         {L"N64", &kN64}, {L"PSP", &kPsp}, {L"DC", &kDreamcast}, {L"PS2", &kPs2}, {L"PS3", &kPs3}, {L"GC", &kDolphin}, {L"WII", &kWii},
         {L"3DS", &k3ds}, {L"NDS", &kDs},

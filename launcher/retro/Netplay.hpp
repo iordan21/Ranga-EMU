@@ -32,6 +32,8 @@ struct Hooks {
     size_t (*stateSize)() = nullptr;
     bool (*saveState)(void*, size_t) = nullptr;
     bool (*loadState)(const void*, size_t) = nullptr;
+    // Whether a state just taken can be loaded (none: always). When it cannot, the host takes another a frame later.
+    bool (*stateLoads)(const void*, size_t) = nullptr;
     void (*log)(const char* format, ...) = nullptr;
     void (*message)(const std::wstring& text) = nullptr;
     // The seat this player got (0 runs the game for the table), before anything else from the table is handled.

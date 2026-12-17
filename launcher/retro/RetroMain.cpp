@@ -728,6 +728,60 @@ bool DolphinRestartOption(const std::string& key) {
     return std::find(std::begin(keys), std::end(keys), key) != std::end(keys);
 }
 
+// The multitap, for three and four players (ranga_multitap on the game's page; the PS2 has the core's own option):
+// "porta 1" and "porta 2" on the PS1 and the Saturn, whose cores take it as an option; "ligado" on the SNES (always the
+// second port, as the games ask) and "team" (Sega) or "4way" (EA, both ports) on the Mega Drive, a kind of controller.
+// The cores then give ports 0 to 3 to the players in order (measured on Crash Team Racing). The NES and the PC Engine
+// need nothing: their cores plug it in by themselves.
+enum class Multitap { None, Ps1, Saturn, Snes, MegaDrive };
+Multitap g_multitapKind = Multitap::None;
+// The NES's core, until this PC's first state from the table (its loadState).
+bool g_firstLoadRuns = false;
+std::string g_multitap;
+
+Multitap MultitapOf(const std::wstring& coreFile) {
+    if (coreFile.rfind(L"swanstation", 0) == 0) return Multitap::Ps1;
+    if (coreFile.rfind(L"mednafen_saturn", 0) == 0) return Multitap::Saturn;
+    if (coreFile.rfind(L"snes9x", 0) == 0) return Multitap::Snes;
+    if (coreFile.rfind(L"genesis_plus_gx", 0) == 0) return Multitap::MegaDrive;
+    return Multitap::None;
+}
+
+// What the choice is for a core that takes it as an option.
+std::vector<std::pair<std::string, std::string>> MultitapOptions() {
+    const bool first = g_multitap == "porta 1", second = g_multitap == "porta 2";
+    if (g_multitapKind == Multitap::Ps1) return {{"swanstation_ControllerPorts_MultitapMode", first ? "Port1Only" : second ? "Port2Only" : "Disabled"}};
+    if (g_multitapKind == Multitap::Saturn)
+        return {{"beetle_saturn_multitap_port1", first ? "enabled" : "disabled"}, {"beetle_saturn_multitap_port2", second ? "enabled" : "disabled"}};
+    return {};
+}
+
+// The PS1's core now and then ends a frame with whole frames of the processor's time still to run. It saves that state
+// and then refuses to load it, starting the game from zero (Crash Team Racing while it loads, one state in eighty).
+// Those cycles are the first thing in the processor's part; in a state that loads they are none.
+bool StateLoads(const void* data, size_t size) {
+    if (g_multitapKind != Multitap::Ps1) return true;
+    static const char mark[] = "\x03\0\0\0CPU";
+    const auto* bytes = static_cast<const char*>(data);
+    const auto* end = bytes + std::min<size_t>(size, 0x4000);
+    const auto* found = std::search(bytes, end, mark, mark + 7);
+    if (end - found < 11) return true;
+    int32_t pending = 0;
+    std::memcpy(&pending, found + 7, sizeof(pending));
+    return pending < 100000;
+}
+
+// And the kind of controller on each port.
+void PlugControllers() {
+    for (unsigned port = 0; port < kPorts; ++port) {
+        unsigned device = g_portDevice;
+        if (g_multitapKind == Multitap::Snes && g_multitap == "ligado" && port == 1) device = 257;
+        if (g_multitapKind == Multitap::MegaDrive && g_multitap == "team" && port == 0) device = 1793;
+        if (g_multitapKind == Multitap::MegaDrive && g_multitap == "4way" && port < 2) device = 1281;
+        g.core.setControllerPort(port, device);
+    }
+}
+
 void TakeHostOptions(const std::vector<std::pair<std::string, std::string>>& options, bool (*own)(const std::string&),
                      std::vector<std::wstring>& restart, bool (*needsRestart)(const std::string&) = nullptr) {
     int taken = 0;
@@ -1968,7 +2022,12 @@ struct Saves {
     void SaveState() {
         const size_t size = g.core.serializeSize();
         std::vector<unsigned char> data(size);
-        const bool saved = size != 0 && g.core.serialize(data.data(), size) && WriteFile(StatePath(), data.data(), size);
+        bool taken = size != 0 && g.core.serialize(data.data(), size);
+        for (int i = 0; i < 300 && taken && !Netplay::Active() && !StateLoads(data.data(), size); ++i) {
+            g.core.run();
+            taken = g.core.serialize(data.data(), size);
+        }
+        const bool saved = taken && WriteFile(StatePath(), data.data(), size);
         ShowMessage(saved ? L"Estado salvo na posição " + std::to_wstring(slot + 1) : L"Este core não salva estado", 0);
     }
 
@@ -3346,8 +3405,22 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
     }
     hooks.stateSize = [] { return g.core.serializeSize(); };
     hooks.saveState = [](void* data, size_t size) { return g.core.serialize(data, size); };
+    hooks.stateLoads = StateLoads;
     hooks.loadState = [](const void* data, size_t size) {
-        const bool loaded = g.core.unserialize(data, size);
+        bool loaded = g.core.unserialize(data, size);
+        // The PS1's core sets the sound right before it reads its schedule, and that first runs what was left to run of
+        // the schedule it had before: one sample of the CD's sound gone or not, depending on where each PC was, and the
+        // console's clock a few cycles away from the host's (Crash Team Racing, same frame every time). Loaded twice,
+        // what the second load finds is the same on every PC.
+        static const bool once = std::getenv("RANGA_ONLINE_TESTE_UMA_CARGA") != nullptr;
+        if (loaded && g_multitapKind == Multitap::Ps1 && !once) loaded = g.core.unserialize(data, size);
+        // A counter of the NES's core is one behind on a PC that just sat down until a frame runs after a load: nothing in
+        // the game, but the check saw it and asked for the state again. This frame is thrown away by the second load.
+        if (loaded && g_firstLoadRuns) {
+            g_firstLoadRuns = false;
+            g.core.run();
+            loaded = g.core.unserialize(data, size);
+        }
         if (loaded) Achievements::Reset();
         if (loaded) g_scriptLoaded = true;
         if (loaded && g_gbLink) GameBoy2SaveCheck();
@@ -3488,7 +3561,7 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
                 if (device == g_portDevice) continue;
                 Log("[online] controle do anfitrião: %u (aqui era %u)\n", device, g_portDevice);
                 g_portDevice = device;
-                for (unsigned port = 0; port < kPorts; ++port) g.core.setControllerPort(port, g_portDevice);
+                PlugControllers();
             }
             TakeHostOptions(options, DolphinOwnOption, restart, DolphinRestartOption);
             SayRestartOptions(restart);
@@ -3503,8 +3576,26 @@ void StartOnline(const std::wstring& corePath, const std::wstring& romPath, bool
         g_netPointer = true;
         game += "+ponteiro";
     }
+    // The multitap is part of the console: the whole table plays with the host's.
+    if (g_multitapKind != Multitap::None) {
+        hooks.sharedOptions = [] { return std::vector<std::pair<std::string, std::string>>{{"ranga:multitap", g_multitap}}; };
+        hooks.takeOptions = [](const std::vector<std::pair<std::string, std::string>>& options) {
+            for (const auto& [key, value] : options) {
+                if (key != "ranga:multitap" || value == g_multitap) continue;
+                Log("[online] multitap do anfitrião: %s (aqui era %s)\n", value.empty() ? "desligado" : value.c_str(), g_multitap.empty() ? "desligado" : g_multitap.c_str());
+                g_multitap = value;
+                for (const auto& [option, setting] : MultitapOptions()) g.options[option] = setting;
+                g.optionsChanged = true;
+                PlugControllers();
+                // The core takes an option on its next frame, and plugging the multitap in restarts the talk with the
+                // controllers: done after the host's state (which comes right behind), the game parted there and asked
+                // for the state again (3 tables in 3). This frame is thrown away: the state replaces it.
+                g.core.run();
+            }
+        };
+    }
     // Players 3 and 4 need their ports too.
-    for (unsigned port = 2; port < 4; ++port) g.core.setControllerPort(port, g_portDevice);
+    PlugControllers();
     Netplay::Start(address, game, option("ranga_online_nome"), delay, hooks, Utf8(title));
 }
 
@@ -3655,6 +3746,18 @@ int RetroMain(int argc, wchar_t** argv) {
         };
         g_screenFilter = pick("ranga_filtro", {"nitido", "suave", "crt", "pixel"});
         g_screenScale = pick("ranga_escala", {"preencher", "inteira", "esticar"});
+        {
+            std::wstring file = corePath.substr(corePath.find_last_of(L"\\/") + 1);
+            for (auto& character : file) character = static_cast<wchar_t>(towlower(character));
+            g_multitapKind = MultitapOf(file);
+            g_firstLoadRuns = file.rfind(L"mesen", 0) == 0;
+            if (const auto chosen = g.overrides.find("ranga_multitap"); chosen != g.overrides.end() && chosen->second != "auto") g_multitap = chosen->second;
+            // Off, the core's own option stays as the player may have set it in the game's menu.
+            if (g_multitapKind != Multitap::None && !g_multitap.empty()) {
+                for (const auto& [option, setting] : MultitapOptions()) g.overrides[option] = setting;
+                Log("[retro] multitap: %s\n", g_multitap.c_str());
+            }
+        }
         // The Wii's controller (only when the launcher asked for a Wiimote): with the Nunchuk unless the player picked
         // another, since Galaxy, RE4, Metroid and most others ask for it and the sideways games take it too.
         if (g_portDevice != RETRO_DEVICE_JOYPAD) {
@@ -3899,7 +4002,7 @@ int RetroMain(int argc, wchar_t** argv) {
     }
     // The core may have put its own last-chance handler in place of Ranga's while loading.
     Ranga::Retro::ReinstallCrashCapture();
-    for (unsigned port = 0; port < kPorts; ++port) g.core.setControllerPort(port, g_portDevice);
+    PlugControllers();
     g.core.getAvInfo(&g.av);
     Log("[retro] tempo: core carregado aos %.0f ms, jogo lido em %.0f ms (%s, %.1f MB), core abriu o jogo aos %.0f ms\n", coreLoaded,
         romRead - beforeRead, info.need_fullpath ? "o core lê sozinho" : "lido pelo Ranga", romData.size() / 1048576.0, SinceStart());

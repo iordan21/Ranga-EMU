@@ -62,13 +62,21 @@ struct Session {
     // Whether this player has the table's state (slot 0 always has).
     bool synced = false;
     bool present[kPlayers] = {};
-    uint32_t start[kPlayers] = {};
+    // The first frame each player's controls are waited for, set once, when they sit: the frame they came in at plus the
+    // delay of that moment, which is where they start sending. Worked out again with the delay of now, a delay that
+    // went down right after someone sat had everyone waiting for a frame that person never sent, for good.
+    uint32_t first[kPlayers] = {};
     std::string names[kPlayers];
     std::map<uint32_t, Frame> frames;
     // The next frame this player's own controls go out for.
     uint32_t nextSend = 0;
     std::map<uint32_t, uint32_t> hostChecks, ownChecks;
     ULONGLONG lastAgain = 0, waitingSince = 0, lastSync = 0;
+    // The host's: friends who sat down and wait for a state (one bit each), and a state to be taken on the next frame
+    // because this one's could not be loaded, after how many tries.
+    uint8_t joining = 0;
+    bool sendLater = false;
+    int sendTries = 0;
     // A state that came and did not load (the core was still starting): asked again from this moment on.
     ULONGLONG askAgainAt = 0;
     Input current;
@@ -252,7 +260,7 @@ void Store(uint32_t frame, int slot, const Input& input) {
     f.have |= static_cast<uint8_t>(1u << slot);
 }
 
-bool Needs(uint32_t frame, int slot) { return s->present[slot] && frame >= s->start[slot] + static_cast<uint32_t>(s->delay); }
+bool Needs(uint32_t frame, int slot) { return s->present[slot] && frame >= s->first[slot]; }
 
 // This player's own controls from a little behind the frame running, for someone who just sat down.
 void SendOwnAgain() {
@@ -277,6 +285,23 @@ void SendState() {
     if (size == 0 || !s->hooks.saveState(raw.data(), size)) {
         Log("este core não salva estado: o online não tem como começar igual para todos");
         return;
+    }
+    // Nobody sits until there is a state to give them: the table goes on without them, a few frames, and does not stop.
+    s->sendLater = s->hooks.stateLoads != nullptr && s->sendTries < 300 && !s->hooks.stateLoads(raw.data(), size);
+    if (s->sendLater) {
+        if (s->sendTries++ == 0) Log("o estado deste quadro não carregaria: esperando o próximo que carregue");
+        return;
+    }
+    s->sendTries = 0;
+    if (s->joining != 0) {
+        for (int i = 1; i < kPlayers; ++i) {
+            if (!(s->joining & (1u << i))) continue;
+            s->present[i] = true;
+            s->first[i] = s->frame + static_cast<uint32_t>(s->delay);
+            s->pings[static_cast<size_t>(i)].clear();
+        }
+        s->joining = 0;
+        Queue(RangaNet::Writer(kDelay).U8(static_cast<uint8_t>(s->delay)).Done());
     }
     // The host loads the state it sends, so every PC goes on from a loaded state. A core with a recompiler (the PS2's)
     // drops its compiled code on a load and compiles it again from where the state stands; code compiled while running
@@ -304,7 +329,8 @@ void SendState() {
     uint8_t present = 0;
     for (int i = 0; i < kPlayers; ++i) present |= static_cast<uint8_t>(s->present[i] << i);
     w.U8(present);
-    for (const uint32_t start : s->start) w.U32(start);
+    // On the wire it goes without the delay, which the others add back: the host's delay of now, that they already have.
+    for (const uint32_t first : s->first) w.U32(first - std::min(first, static_cast<uint32_t>(s->delay)));
     std::vector<std::tuple<uint32_t, int, Input>> held;
     for (auto it = s->frames.lower_bound(s->frame); it != s->frames.end(); ++it) {
         for (int i = 0; i < kPlayers; ++i) if (it->second.have & (1u << i)) held.emplace_back(it->first, i, it->second.input[static_cast<size_t>(i)]);
@@ -347,10 +373,10 @@ void TakeState(RangaNet::Reader& r) {
     s->frame = frame;
     for (int i = 0; i < kPlayers; ++i) {
         s->present[i] = (present >> i) & 1;
-        s->start[i] = start[i];
+        s->first[i] = start[i] + static_cast<uint32_t>(s->delay);
     }
     // This player's controls start where the table says: before that, none.
-    s->nextSend = std::max(s->nextSend, s->start[s->slot] + static_cast<uint32_t>(s->delay));
+    s->nextSend = std::max(s->nextSend, s->first[s->slot]);
     if (!s->synced) Say(L"Online: entrou no jogo de " + Wide(s->names[0]));
     s->synced = true;
     s->ownChecks.clear();
@@ -401,8 +427,7 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
             // The table's game is this one: it starts here, at this frame.
             s->synced = true;
             s->present[0] = true;
-            s->start[0] = s->frame;
-            s->nextSend = s->frame + static_cast<uint32_t>(s->delay);
+            s->first[0] = s->nextSend = s->frame + static_cast<uint32_t>(s->delay);
             Say(L"Online: você é o anfitrião; esperando os amigos");
         } else {
             Say(L"Online: entrando no jogo de " + Wide(s->names[0]) + L"...");
@@ -437,11 +462,13 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
         Say(L"Online: " + Wide(name) + L" entrou (jogador " + std::to_wstring(slot + 1) + L")");
         if (s->synced) SendOwnAgain();
         if (s->slot == 0) {
-            s->present[slot] = true;
-            s->start[slot] = s->frame;
-            s->pings[static_cast<size_t>(slot)].clear();
-            Queue(RangaNet::Writer(kDelay).U8(static_cast<uint8_t>(s->delay)).Done());
+            s->joining |= static_cast<uint8_t>(1u << slot);
             SendState();
+            // RANGA_ONLINE_TESTE_ATRASO=1: the delay goes down right after someone sits, as the automatic one may do.
+            if (std::getenv("RANGA_ONLINE_TESTE_ATRASO") != nullptr && s->delay > 2) {
+                Queue(RangaNet::Writer(kDelay).U8(static_cast<uint8_t>(--s->delay)).Done());
+                Log("teste: atraso menor logo depois da entrada");
+            }
         }
         return;
     }
@@ -449,6 +476,7 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
         const int slot = r.U8();
         if (slot >= kPlayers) return;
         s->present[slot] = false;
+        s->joining &= static_cast<uint8_t>(~(1u << slot));
         Say((s->hooks.link ? L"Ligado: " : L"Online: ") + Wide(s->names[slot]) + L" saiu");
         s->names[slot].clear();
         if (s->hooks.link && s->hooks.peer != nullptr) s->hooks.peer(slot, false);
@@ -526,15 +554,12 @@ void Handle(uint8_t type, const uint8_t* body, size_t size) {
             break;
         }
         case kAgain:
-            if (s->slot == 0 && from > 0 && from < kPlayers && !s->present[from]) {
+            if (s->slot == 0 && from > 0 && from < kPlayers && !s->present[from] && !(s->joining & (1u << from))) {
                 // A friend this PC never saw sit (the arrival got lost) asks for the game: they join here.
-                s->present[from] = true;
-                s->start[from] = s->frame;
-                s->pings[static_cast<size_t>(from)].clear();
+                s->joining |= static_cast<uint8_t>(1u << from);
                 char text[96];
                 std::snprintf(text, sizeof(text), "o jogador %d pediu o jogo sem ter avisado que entrou: entrando agora", from + 1);
                 Log(text);
-                Queue(RangaNet::Writer(kDelay).U8(static_cast<uint8_t>(s->delay)).Done());
                 SendState();
             } else if (s->slot == 0 && GetTickCount64() - s->lastSync > 3000) {
                 SendState();
@@ -865,6 +890,7 @@ void FrameDone() {
     }
     ++s->frame;
     if (s->frame > kKeep) s->frames.erase(s->frames.begin(), s->frames.lower_bound(s->frame - kKeep));
+    if (s->sendLater) SendState();
     // Before the next frame runs, its state is the one checked, everywhere the same frame.
     bool others = false;
     for (int i = 0; i < kPlayers; ++i) others = others || (i != s->slot && s->present[i]);
@@ -874,6 +900,12 @@ void FrameDone() {
         const long value = text != nullptr ? std::strtol(text, nullptr, 10) : 0;
         return value > 0 ? static_cast<uint32_t>(value) : kCheckEvery;
     }();
+    // RANGA_ONLINE_TESTE_REENVIO=<frames>: the host sends the state over and over, to find what parts after a load.
+    static const uint32_t resend = [] {
+        const char* text = std::getenv("RANGA_ONLINE_TESTE_REENVIO");
+        return text != nullptr ? static_cast<uint32_t>(std::strtoul(text, nullptr, 10)) : 0u;
+    }();
+    if (resend != 0 && others && s->slot == 0 && s->frame % resend == 1) SendState();
     if (!others || s->frame % every != 0) return;
     std::vector<uint8_t> raw;
     if (s->hooks.checkData != nullptr) {
@@ -891,7 +923,12 @@ void FrameDone() {
     static const bool debug = std::getenv("RANGA_ONLINE_DEBUG") != nullptr;
     if (debug) s->hooks.log("[online] verificação do quadro %u: %08x (quadros com botão: j1 %d, j2 %d)\n", s->frame, crc, pressed[0], pressed[1]);
     // RANGA_ONLINE_DUMP=<folder>: each checked state as <slot>-<frame>.bin, to find which bytes differ between PCs.
-    if (const char* dump = std::getenv("RANGA_ONLINE_DUMP"); dump != nullptr) {
+    // RANGA_ONLINE_DUMP_DE=<frame>: only the thirty from this one on.
+    static const uint32_t dumpFrom = [] {
+        const char* text = std::getenv("RANGA_ONLINE_DUMP_DE");
+        return text != nullptr ? static_cast<uint32_t>(std::strtoul(text, nullptr, 10)) : 0u;
+    }();
+    if (const char* dump = std::getenv("RANGA_ONLINE_DUMP"); dump != nullptr && (dumpFrom == 0 || (s->frame >= dumpFrom && s->frame < dumpFrom + 30))) {
         char path[512];
         std::snprintf(path, sizeof(path), "%s\\%d-%u.bin", dump, s->slot, s->frame);
         if (FILE* file = std::fopen(path, "wb")) {
