@@ -6,14 +6,13 @@
 
 ## O que ele faz
 
-- **Biblioteca de 25 consoles.** NES, SNES, Mega Drive, PS1, N64, Saturn, Dreamcast, PS2, GameCube, Wii, Xbox, PSP, DS, 3DS, Wii U, PS3, Xbox 360, Switch e outros, cada um com capa, configurações e controles por jogo.
+- **Biblioteca de 24 consoles.** NES, SNES, Mega Drive, PS1, N64, Saturn, Dreamcast, PS2, GameCube, Wii, Xbox, PSP, DS, 3DS, Wii U, PS3, Xbox 360 e outros, cada um com capa, configurações e controles por jogo.
 - **Roda dentro do próprio Ranga.** O Ranga Retro abre os núcleos (libretro) numa janela só, com menu próprio, filtros, escala, FSR e estados salvos. Para quem preferir, cada console também aceita um emulador externo.
 - **Perfil estilo Steam.** Nível e XP, horas jogadas, vitrine de conquistas, jogos recentes, foto e capa animadas (GIF ou vídeo curto).
 - **Conquistas.** Conquistas do próprio Ranga e do [RetroAchievements](https://retroachievements.org), inclusive em jogos `.chd`.
 - **Contas e amigos.** Conta `Nome#1234` com senha e código de recuperação, pedidos de amizade, chat entre amigos e bloqueio. O servidor (Cloudflare Workers + D1, em `launcher/net/cloudflare`) tem limite de contas por PC, prova de trabalho contra robôs e banimento pelo dono.
 - **Online entre amigos.**
   - Clássicos (do NES ao PS2) por netplay próprio, com atraso automático pelo ping.
-  - Salas do Switch, públicas (lista ao vivo) ou privadas.
   - Salas do 3DS.
   - PSP em ad hoc.
 - **Atualização sozinha.** Quem hospeda publica uma versão assinada (ECDSA P-256), e o Ranga dos amigos baixa só o que mudou. A aba **Emuladores > Arquivos do Ranga** confere tudo e baixa de novo o que estiver faltando ou corrompido.
@@ -31,7 +30,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target RangaEmu RangaRetro RangaSala
 ```
 
-- **Endereços próprios:** a fonte da atualização e a sala privada do Switch ficam em `launcher/Enderecos.local.hpp`, que não vai para o git (veja `launcher/Enderecos.hpp`). Sem esse arquivo, o Ranga compila com os dois vazios.
+- **Endereços próprios:** ficam em `launcher/Enderecos.local.hpp`, que não vai para o git (veja `launcher/Enderecos.hpp`). Sem esse arquivo, o Ranga compila com eles vazios.
 - **Servidor dos amigos:** veja `launcher/net/cloudflare` (`npx wrangler deploy`).
 
 ## Onde fica cada parte
