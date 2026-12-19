@@ -311,6 +311,16 @@ Sign in to your Ranga account (Profile) to use it.
 Войдите в аккаунт Ranga (Профиль), чтобы пользоваться этим.
 Inicia sesión en tu cuenta de Ranga (Perfil) para usarlo.
 
+Mostrar no Discord o jogo aberto
+Show the open game on Discord
+Показывать открытую игру в Discord
+Mostrar en Discord el juego abierto
+
+Com o Discord de PC aberto, o seu perfil mostra \"Jogando\" com o nome do jogo, o console e a capa, enquanto o jogo estiver aberto.
+With Discord for PC open, your profile shows \"Playing\" with the game's name, the console and the cover, while the game is open.
+Когда открыт Discord для ПК, в профиле видно «Играет» с названием игры, консолью и обложкой, пока игра открыта.
+Con Discord para PC abierto, tu perfil muestra \"Jugando\" con el nombre del juego, la consola y la portada, mientras el juego esté abierto.
+
 Guardar meus saves na nuvem
 Keep my saves in the cloud
 Хранить мои сохранения в облаке

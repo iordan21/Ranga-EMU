@@ -52,6 +52,7 @@ private:
     mutable std::mutex lock;
     std::wstring message;
     std::wstring titleId;
+    std::wstring root; // the last Start's, for the Discord status in Await
     Diagnosis diagnosis;
     std::atomic<bool> skip{false}, skippable{false};
     std::thread worker;

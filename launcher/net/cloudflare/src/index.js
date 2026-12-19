@@ -908,6 +908,43 @@ async function cleanCloud(env) {
   ).bind(now() - 86400).run();
 }
 
+// ---- Ícones de jogo (status do Discord) ----
+
+const MAX_ICON = 96 * 1024; // em base64: um ícone de 256 px em JPEG tem uns 20 KB
+const ICON_DAYS = 60;
+
+async function storeIcon(env, me, fields) {
+  const data = (fields.dados || "").trim();
+  if (data === "" || data.length > MAX_ICON || !/^[A-Za-z0-9+/=]+$/.test(data)) return answer(400, { erro: "Ícone grande demais ou inválido." });
+  let bytes;
+  try {
+    bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  } catch {
+    return answer(400, { erro: "Ícone inválido." });
+  }
+  // Só imagem de verdade: JPEG ou PNG.
+  const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8, png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+  if (!jpeg && !png) return answer(400, { erro: "Ícone inválido." });
+  if (!(await allowed(env, "icone:" + me.id, 30, 3600))) return answer(429, { erro: "Muitos ícones nesta hora." });
+  const id = hex(await crypto.subtle.digest("SHA-256", bytes)).slice(0, 32);
+  await env.DB.prepare("INSERT INTO icones (id, quando, dados) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET quando = excluded.quando").bind(id, now(), data).run();
+  return answer(200, { id });
+}
+
+// Público (o Discord busca sem conta): GET /icone/<id>.
+async function readIcon(env, id) {
+  if (!hex32.test(id || "")) return answer(404);
+  const row = await env.DB.prepare("SELECT dados FROM icones WHERE id = ?").bind(id).first();
+  if (!row) return answer(404);
+  const bytes = Uint8Array.from(atob(row.dados), (c) => c.charCodeAt(0));
+  const type = bytes[0] === 0x89 ? "image/png" : "image/jpeg";
+  return new Response(bytes, { status: 200, headers: { "Content-Type": type, "Cache-Control": "public, max-age=2592000, immutable" } });
+}
+
+async function cleanIcons(env) {
+  await env.DB.prepare("DELETE FROM icones WHERE quando < ?").bind(now() - ICON_DAYS * 86400).run();
+}
+
 async function cleanImages(env) {
   await env.DB.prepare("DELETE FROM imagens WHERE quando < ?").bind(now() - IMAGE_DAYS * 86400).run();
 }
@@ -922,9 +959,10 @@ export default {
     if (Math.random() < 0.01) ctx.waitUntil(cleanLimits(env).catch(() => {}));
     if (Math.random() < 0.002) ctx.waitUntil(cleanImages(env).catch(() => {}));
     if (Math.random() < 0.002) ctx.waitUntil(cleanCloud(env).catch(() => {}));
+    if (Math.random() < 0.002) ctx.waitUntil(cleanIcons(env).catch(() => {}));
     let fields = {}, body = "";
     if (request.method === "POST") {
-      const limit = path === "/midia" ? MAX_MEDIA + 1024 : path === "/imagem" ? MAX_IMAGE + 1024 : path === "/nuvem/parte" || path === "/cache/parte" ? NUVEM_PARTE + 1024 : MAX_BODY;
+      const limit = path === "/midia" ? MAX_MEDIA + 1024 : path === "/imagem" ? MAX_IMAGE + 1024 : path === "/icone" ? MAX_ICON + 1024 : path === "/nuvem/parte" || path === "/cache/parte" ? NUVEM_PARTE + 1024 : MAX_BODY;
       if (Number(request.headers.get("Content-Length") || "0") > limit) return answer(400, { erro: "Pedido grande demais." });
       body = await request.text();
       if (body.length > limit) return answer(400, { erro: "Pedido grande demais." });
@@ -933,6 +971,7 @@ export default {
       return answer(404);
     }
     if (request.method === "GET" && path === "/conta/desafio") return challenge(env);
+    if (request.method === "GET" && path.startsWith("/icone/")) return readIcon(env, path.slice(7).replace(/\.(jpg|png)$/, ""));
     if (request.method === "POST" && path === "/conta/criar") return create(env, ip, fields);
     if (path.startsWith("/dono/")) {
       // Uma chave errada conta como tentativa; passou de 20 na hora, esse IP espera (mesmo com a chave certa).
@@ -982,6 +1021,7 @@ export default {
       if (path === "/digitando") return typing(env, me, fields);
       if (path === "/lido") return read(env, me, fields);
       if (path === "/imagem") return storeImage(env, me, fields);
+      if (path === "/icone") return storeIcon(env, me, fields);
       if (path === "/bloquear") return block(env, me, fields, true);
       if (path === "/desbloquear") return block(env, me, fields, false);
       if (path === "/denunciar") return report(env, me, fields);

@@ -224,6 +224,33 @@ std::wstring BestCover(const std::vector<std::wstring>& list, const std::wstring
     return Best(entries, name);
 }
 
+std::string LibretroBoxartUrl(const std::wstring& root, const Game& game) {
+    const std::wstring folder = CoverFolder(game.system, Extension(game.folder));
+    if (folder.empty()) return {};
+    const std::string text = ReadBytes(root + L"\\covers\\" + folder + L".txt");
+    if (text.empty()) return {};
+    std::vector<Entry> entries;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string::npos) end = text.size();
+        if (end > start) {
+            const std::wstring name = Wide(text.substr(start, end - start));
+            entries.push_back({CoverKey(name), name});
+        }
+        start = end + 1;
+    }
+    // The same order as Fetch: the library's title, then the file or folder name.
+    std::wstring stem = FileName(game.folder);
+    if (!IsDirectory(game.folder) && stem.find_last_of(L'.') != std::wstring::npos) stem.resize(stem.find_last_of(L'.'));
+    std::wstring match;
+    for (const std::wstring& name : {game.title, stem}) {
+        if (match.empty() && !name.empty()) match = Best(entries, name);
+    }
+    if (match.empty()) return {};
+    return "https://" + Utf8(kRawHost) + Utf8(L"/libretro-thumbnails/" + Escape(Repository(folder)) + L"/master/Named_Boxarts/" + Escape(match) + L".png");
+}
+
 CoverFetcher::CoverFetcher(std::wstring root) : root(std::move(root)) {
     worker = std::thread([this] { Work(); });
 }
@@ -409,6 +436,8 @@ void CoverFetcher::Fetch(const Job& job) {
     }
     if (status != 200 || png.size() < 8 || png.compare(1, 3, "PNG") != 0) return;
     if (!WriteAll(art + L"\\boxart.png", png)) return;
+    // O endereço também: o status do Discord (Discord.hpp) mostra a capa por ele.
+    WriteAll(art + L"\\boxart.url", "https://" + Utf8(kRawHost) + Utf8(L"/libretro-thumbnails/" + Escape(Repository(folder)) + L"/master/Named_Boxarts/" + Escape(match) + L".png") + "\n");
     std::lock_guard guard(lock);
     done.push_back(job.titleId);
 }

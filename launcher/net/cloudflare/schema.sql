@@ -108,6 +108,16 @@ CREATE TABLE IF NOT EXISTS imagens (
 );
 CREATE INDEX IF NOT EXISTS imagens_quando ON imagens (quando);
 
+-- Os ícones dos jogos para o status do Discord ("Jogando ..."): o Discord só mostra imagem por link público, e o ícone
+-- de um jogo de Switch, PS3 ou 360 vem de dentro do próprio jogo. Chave = SHA-256 da imagem (o mesmo ícone de duas
+-- contas é um só); saem 60 dias depois do último uso.
+CREATE TABLE IF NOT EXISTS icones (
+  id TEXT PRIMARY KEY,
+  quando INTEGER NOT NULL,
+  dados TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS icones_quando ON icones (quando);
+
 -- Os grupos de conversa (até 16 pessoas): quem criou manda no nome e em quem sai.
 CREATE TABLE IF NOT EXISTS grupos (
   id TEXT PRIMARY KEY,

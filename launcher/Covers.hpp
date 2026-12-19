@@ -61,6 +61,10 @@ std::wstring CoverKey(const std::wstring& name);
 // Europe, then the rest, and never a beta, prototype or demo when a release is there; empty when none is.
 std::wstring BestCover(const std::vector<std::wstring>& list, const std::wstring& name);
 
+// The libretro address of the game's box art, worked out again from the console's list kept in covers\ (no network),
+// for the Discord status of a game whose box art came before art\boxart.url was written. Empty: no list or no match.
+std::string LibretroBoxartUrl(const std::wstring& root, const Game& game);
+
 }
 
 #endif

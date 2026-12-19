@@ -19,6 +19,7 @@
 #include "Media.hpp"
 #include "Backup.hpp"
 #include "Cloud.hpp"
+#include "Discord.hpp"
 #include "CrashReport.hpp"
 #include "ControleDb.hpp"
 #include "PadsHid.hpp"
@@ -2058,6 +2059,22 @@ struct Client {
         ImGui::Dummy(ImVec2(0, 6 * scale));
         ImGui::TextDisabled("Para voltar um save: feche o Ranga, abra a cópia que quiser e copie a pasta de dentro dela por cima da do Ranga.");
         CloudSection(scale);
+        DiscordSection(scale);
+    }
+
+    // ---- O que está jogando, no status do Discord (Discord.hpp) ----
+    void DiscordSection(float scale) {
+        ImGui::Dummy(ImVec2(0, 14 * scale));
+        ImGui::Separator();
+        ImGui::Dummy(ImVec2(0, 6 * scale));
+        ImGui::PushFont(semibold, 20);
+        ImGui::TextUnformatted("Discord");
+        ImGui::PopFont();
+        bool on = Discord::Enabled(library.Root());
+        if (ImGui::Checkbox("Mostrar no Discord o jogo aberto", &on)) Discord::SetEnabled(library.Root(), on);
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("Com o Discord de PC aberto, o seu perfil mostra \"Jogando\" com o nome do jogo, o console e a capa, enquanto o jogo estiver aberto.");
+        ImGui::PopTextWrapPos();
     }
 
     // ---- Save na nuvem (Cloud.hpp): after each game, and on the buttons; a look at the start ----

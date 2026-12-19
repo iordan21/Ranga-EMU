@@ -31,6 +31,8 @@ bool ImportPicture(const std::wstring& path, int maxSide, Media& out, std::strin
 // The frames as "RANI": JPEG frames, fewer of them when the whole would pass maxBytes.
 std::string EncodeMedia(const Media& media, size_t maxBytes = 900 * 1024);
 bool DecodeMedia(const std::string& bytes, Media& out);
+// A picture as one JPEG, its longer side at most maxSide (the game icon of the Discord status). Empty: unreadable.
+std::string SmallJpeg(const std::wstring& path, int maxSide, int quality = 85);
 
 // zlib (stb's), for the saves in the cloud: Deflate packs; Inflate unpacks to exactly size bytes or fails.
 std::string Deflate(const std::string& bytes);

@@ -1,5 +1,6 @@
 #include "Runner.hpp"
 #include "AlphaExtra.hpp"
+#include "Discord.hpp"
 #include "Dlss5.hpp"
 #include "Ps3Patches.hpp"
 #include "Ps3Extras.hpp"
@@ -56,6 +57,7 @@ void Runner::Start(const std::wstring& root, const Game& game, const Options& op
     {
         std::lock_guard guard(lock);
         titleId = game.titleId;
+        this->root = root;
     }
     Report(State::Preparing, L"Conferindo os arquivos do jogo...");
     worker = std::thread(&Runner::Run, this, root, game, options);
@@ -231,7 +233,15 @@ void Runner::Run(std::wstring root, Game game, Options options) {
 void Runner::Await(PROCESS_INFORMATION& process, const std::wstring& logs, const Game& game, const wchar_t* errorLog,
                    const std::function<Diagnosis(unsigned long, unsigned long)>& why) {
     const DWORD begun = GetTickCount();
+    // "Jogando <jogo>" no Discord enquanto o processo vive (Discord.hpp); sem o Discord aberto, não faz nada.
+    std::wstring presence;
+    {
+        std::lock_guard guard(lock);
+        presence = root;
+    }
+    Discord::Playing(presence, game);
     WaitForSingleObject(process.hProcess, INFINITE);
+    Discord::Stopped();
     DWORD code = 0;
     GetExitCodeProcess(process.hProcess, &code);
     CloseHandle(process.hProcess);

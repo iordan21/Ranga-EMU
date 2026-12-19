@@ -192,6 +192,16 @@ std::string Encode(const Media& media, size_t step, int quality) {
 
 }
 
+std::string SmallJpeg(const std::wstring& path, int maxSide, int quality) {
+    Media picture;
+    std::string error;
+    if (!ImportPicture(path, maxSide, picture, error) || picture.frames.empty()) return {};
+    std::string jpeg;
+    stbi_write_jpg_to_func([](void* context, void* data, int size) { static_cast<std::string*>(context)->append(static_cast<const char*>(data), static_cast<size_t>(size)); },
+                           &jpeg, picture.width, picture.height, 4, picture.frames[0].rgba.data(), quality);
+    return jpeg;
+}
+
 bool ImportMedia(const std::wstring& path, int width, int height, Media& out, std::string& error) {
     out = Media{};
     out.width = width;
